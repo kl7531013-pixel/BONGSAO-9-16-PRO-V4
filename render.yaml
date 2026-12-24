@@ -1,35 +1,25 @@
-
 services:
   - type: web
     name: bongsao-9-16-pro-v4
-    runtime: node
+    runtime: docker
     plan: free
-    buildCommand: npm install
-    startCommand: npm start
+    dockerfilePath: ./Dockerfile
     healthCheckPath: /api/health
     autoDeploy: true
-
     envVars:
       - key: NODE_ENV
         value: production
-
       - key: GEMINI_API_KEY
         sync: false
-
       - key: GEMINI_API_KEY_1
         sync: false
-
       - key: GEMINI_API_KEY_2
         sync: false
-
       - key: GEMINI_API_KEY_3
         sync: false
-
       - key: GEMINI_API_KEY_4
         sync: false
-
       - key: GEMINI_API_KEY_5
         sync: false
-
       - key: GEMINI_API_KEY_6
         sync: false
