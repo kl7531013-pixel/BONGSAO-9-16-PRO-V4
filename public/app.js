@@ -1,14 +1,12 @@
 
 "use strict";
 
-const $ = (id) => document.getElementById(id);
+const $ = id => document.getElementById(id);
+const video = $("videoPreview");
 
 let selectedVideo = null;
-let uploadedVideoId = null;
-let paused = false;
-let stopped = false;
-
-const video = $("videoPreview");
+let outputUrl = null;
+let busy = false;
 
 function status(message) {
   $("jobStatus").textContent = message;
@@ -19,9 +17,24 @@ function progress(value) {
   $("progressText").textContent = value + "%";
 }
 
-// Video selection
-$("videoFile").addEventListener("change", (event) => {
-  const file = event.target.files[0];
+function backend() {
+  return $("backendUrl").value.trim().replace(/\/+$/, "");
+}
+
+async function api(endpoint, options = {}) {
+  const response = await fetch(backend() + endpoint, options);
+  const data = await response.json();
+
+  if (!response.ok || !data.ok) {
+    throw new Error(data.error || "Backend Error");
+  }
+
+  return data;
+}
+
+// Select video
+$("videoFile").addEventListener("change", e => {
+  const file = e.target.files[0];
   if (!file) return;
 
   if (!file.type.startsWith("video/")) {
@@ -30,21 +43,18 @@ $("videoFile").addEventListener("change", (event) => {
   }
 
   selectedVideo = file;
-  uploadedVideoId = null;
-
   video.src = URL.createObjectURL(file);
   video.load();
-
-  status("បានជ្រើសរើសវីដេអូ: " + file.name);
-  updateChunks();
+  status("បានជ្រើសរើសវីដេអូរួចរាល់");
+  $("downloadMp4").disabled = true;
 });
 
-// Original audio
-$("originalAudio").addEventListener("change", (event) => {
-  video.muted = !event.target.checked;
+// Original sound
+$("originalAudio").addEventListener("change", e => {
+  video.muted = !e.target.checked;
 });
 
-// Seek video
+// Video controls
 $("minus").onclick = () => {
   video.currentTime = Math.max(0, video.currentTime - 1);
 };
@@ -56,196 +66,145 @@ $("plus").onclick = () => {
   );
 };
 
-// Calculate video chunks
+// Chunk calculator
 function updateChunks() {
   const seconds = Number($("chunkDuration").value);
 
-  if (!video.duration || !seconds || seconds < 1) {
+  if (!video.duration || seconds < 1) {
     $("chunkCount").textContent = "មិនទាន់មានវីដេអូ";
     return;
   }
 
-  const count = Math.ceil(video.duration / seconds);
-
   $("chunkCount").textContent =
-    "ប្រវែង: " + Math.floor(video.duration) +
-    " វិនាទី | ចំនួនកង់: " + count;
+    "ចំនួនកង់: " + Math.ceil(video.duration / seconds);
 }
 
 video.addEventListener("loadedmetadata", updateChunks);
 $("chunkDuration").addEventListener("input", updateChunks);
 
-// Read SRT
-$("srtFile").addEventListener("change", async (event) => {
-  const file = event.target.files[0];
-  if (!file) return;
-
-  $("srtText").value = await file.text();
+// SRT
+$("srtFile").addEventListener("change", async e => {
+  const file = e.target.files[0];
+  if (file) $("srtText").value = await file.text();
 });
 
-// Download SRT
 $("downloadSrt").onclick = () => {
-  const text = $("srtText").value.trim();
-
-  if (!text) {
-    alert("មិនមានអត្ថបទ SRT");
-    return;
-  }
-
-  const blob = new Blob([text], {
-    type: "text/plain;charset=utf-8"
-  });
+  const blob = new Blob(
+    [$("srtText").value],
+    { type: "text/plain;charset=utf-8" }
+  );
 
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
-
   a.href = url;
   a.download = "BONGSAO-Khmer.srt";
   a.click();
-
   URL.revokeObjectURL(url);
 };
 
-// Create six API key fields
-for (let i = 1; i <= 6; i++) {
-  const label = document.createElement("label");
-  label.textContent = "Gemini API Key #" + i;
-
-  const input = document.createElement("input");
-  input.type = "password";
-  input.id = "geminiKey" + i;
-  input.autocomplete = "off";
-  input.placeholder = "បញ្ចូល API Key #" + i;
-
-  label.appendChild(input);
-  $("apiKeys").appendChild(label);
-
-  try {
-    input.value = localStorage.getItem(
-      "bongsao_gemini_" + i
-    ) || "";
-  } catch (_) {}
-}
-
-// Save keys
+// API key safety
 $("saveKeys").onclick = () => {
-  try {
-    for (let i = 1; i <= 6; i++) {
-      localStorage.setItem(
-        "bongsao_gemini_" + i,
-        $("geminiKey" + i).value.trim()
-      );
-    }
-
-    alert("រក្សាទុក API Keys ក្នុងទូរសព្ទរួចរាល់");
-  } catch (error) {
-    alert("មិនអាចរក្សាទុក Keys: " + error.message);
-  }
+  alert("សូមដាក់ Gemini API Keys ក្នុង Render Environment Variables ដើម្បីរក្សាសុវត្ថិភាព។");
 };
 
-// Check backend
+// Server health
 $("checkServer").onclick = async () => {
-  const url = $("backendUrl").value.trim().replace(/\/+$/, "");
-
-  if (!url) {
-    $("serverStatus").textContent =
-      "សូមបញ្ចូល Render Backend URL";
-    return;
-  }
-
-  $("serverStatus").textContent = "កំពុងពិនិត្យ Server...";
+  $("serverStatus").textContent = "កំពុងពិនិត្យ...";
 
   try {
-    const response = await fetch(url + "/api/health");
-    const data = await response.json();
-
-    if (!response.ok || !data.ok) {
-      throw new Error("Backend មិនទាន់រួចរាល់");
-    }
+    const data = await api("/api/health");
 
     $("serverStatus").textContent =
-      "ភ្ជាប់បាន! " +
-      data.service + " | Gemini Keys: " +
-      data.geminiKeysConfigured;
-
-  } catch (error) {
-    $("serverStatus").textContent =
-      "ភ្ជាប់មិនបាន: " + error.message;
+      "Server ដំណើរការ: " + data.service +
+      " | Keys: " + data.geminiKeysConfigured;
+  } catch (err) {
+    $("serverStatus").textContent = err.message;
   }
 };
 
-// Upload video
+// Upload
 async function uploadVideo() {
-  const url = $("backendUrl").value.trim().replace(/\/+$/, "");
-
-  if (!url || !selectedVideo) {
-    throw new Error("សូមបញ្ចូល Backend និងជ្រើស Video");
-  }
-
   const form = new FormData();
   form.append("video", selectedVideo);
 
-  const response = await fetch(url + "/api/upload", {
+  const data = await api("/api/upload", {
     method: "POST",
     body: form
   });
 
-  const data = await response.json();
-
-  if (!response.ok || !data.ok) {
-    throw new Error(data.error || "Upload failed");
-  }
-
-  uploadedVideoId = data.file.id;
-  return data;
+  return data.file.id;
 }
 
+// Convert video
 $("startTranslate").onclick = async () => {
+  if (busy) return;
+
   if (!selectedVideo) {
     status("សូមជ្រើសរើសវីដេអូជាមុន");
     return;
   }
 
-  paused = false;
-  stopped = false;
-  progress(0);
+  if (!backend()) {
+    status("សូមបញ្ចូល Backend URL");
+    return;
+  }
+
+  busy = true;
+  $("startTranslate").disabled = true;
+  $("downloadMp4").disabled = true;
 
   try {
-    status("កំពុង Upload វីដេអូទៅ Backend...");
-
-    const result = await uploadVideo();
-
     progress(10);
+    status("កំពុង Upload វីដេអូ...");
 
-    status(
-      "Upload បានជោគជ័យ។ File ID: " +
-      result.file.id +
-      "។ ប្រព័ន្ធ AI បកប្រែមិនទាន់បានភ្ជាប់ទេ។"
-    );
+    const fileId = await uploadVideo();
 
-  } catch (error) {
-    status("មានបញ្ហា: " + error.message);
+    progress(35);
+    status("កំពុងបម្លែងជា 9:16...");
+
+    const result = await api("/api/process/portrait", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json"
+      },
+      body: JSON.stringify({ fileId })
+    });
+
+    outputUrl = backend() + result.file.downloadUrl;
+
+    progress(100);
+    status("បម្លែង MP4 រួចរាល់!");
+
+    $("downloadMp4").disabled = false;
+
+  } catch (err) {
+    progress(0);
+    status("បរាជ័យ: " + err.message);
+  } finally {
+    busy = false;
+    $("startTranslate").disabled = false;
   }
 };
 
-// Pause / stop controls
+// Download MP4
+$("downloadMp4").disabled = true;
+
+$("downloadMp4").onclick = () => {
+  if (!outputUrl) return;
+
+  const a = document.createElement("a");
+  a.href = outputUrl;
+  a.download = "BONGSAO-9-16-PRO.mp4";
+  a.click();
+};
+
 $("pauseTranslate").onclick = () => {
-  paused = !paused;
-
-  $("pauseTranslate").textContent =
-    paused ? "▶ បន្ត" : "⏸ ផ្អាក";
-
-  status(paused ? "បានផ្អាក" : "បានស្នើបន្ត");
+  status("មុខងារផ្អាក Server មិនទាន់បានភ្ជាប់");
 };
 
 $("stopTranslate").onclick = () => {
-  stopped = true;
-  paused = false;
-  status("បានស្នើបញ្ឈប់");
+  status("មុខងារបញ្ឈប់ Server មិនទាន់បានភ្ជាប់");
 };
 
-// MP4 export is not yet implemented
-$("downloadMp4").disabled = true;
-
-status("BONGSAO 9:16 PRO v4 បានត្រៀម UI រួចរាល់");
+status("BONGSAO 9:16 PRO v4 Ready");
 progress(0);
