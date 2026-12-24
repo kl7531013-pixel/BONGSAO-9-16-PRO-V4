@@ -1,4 +1,3 @@
-
 "use strict";
 
 const express = require("express");
@@ -6,6 +5,7 @@ const multer = require("multer");
 const path = require("path");
 const fs = require("fs");
 const crypto = require("crypto");
+const { spawn } = require("child_process");
 const videoEngine = require("./video-engine");
 
 const app = express();
@@ -13,9 +13,10 @@ const PORT = process.env.PORT || 10000;
 
 const uploadDir = path.join(__dirname, "uploads");
 const outputDir = path.join(__dirname, "outputs");
+const tempDir = path.join(__dirname, "temp");
 const publicDir = path.join(__dirname, "public");
 
-for (const dir of [uploadDir, outputDir]) {
+for (const dir of [uploadDir, outputDir, tempDir]) {
   fs.mkdirSync(dir, { recursive: true });
 }
 
@@ -71,17 +72,131 @@ function getUploadedVideo(id) {
   return file;
 }
 
+function mapVoiceToEdge(voice) {
+  const v = String(voice || "").toLowerCase();
+  if (v.includes("piseth") || v.includes("male")) return "km-KH-PisethNeural";
+  if (v.includes("sreymom") || v.includes("female")) return "km-KH-SreymomNeural";
+  if (voice && voice.includes("Neural")) return voice;
+  return "km-KH-PisethNeural";
+}
+
+function srtToPlainText(srtText) {
+  return String(srtText || "")
+    .replace(/\r/g, "")
+    .split("\n")
+    .filter(line => {
+      const t = line.trim();
+      if (!t) return false;
+      if (/^\d+$/.test(t)) return false;
+      if (/^\d{2}:\d{2}:\d{2}[,\.]\d{3}\s*-->\s*\d{2}:\d{2}:\d{2}[,\.]\d{3}/.test(t)) return false;
+      return true;
+    })
+    .join(" ")
+    .trim();
+}
+
+function runEdgeTts(text, voiceName, outFile) {
+  return new Promise((resolve, reject) => {
+    const proc = spawn("edge-tts", [
+      "--voice", voiceName,
+      "--text", text,
+      "--write-media", outFile
+    ]);
+
+    let stderr = "";
+    proc.stderr.on("data", d => { stderr += d.toString(); });
+    proc.on("error", err => reject(err));
+    proc.on("close", code => {
+      if (code === 0 && fs.existsSync(outFile)) resolve(outFile);
+      else reject(new Error(stderr.slice(-500) || "edge-tts failed"));
+    });
+  });
+}
+
+async function generateKhmerVoiceFromSrt(srtText, voice) {
+  const plainText = srtToPlainText(srtText);
+  if (!plainText) return null;
+
+  const voiceName = mapVoiceToEdge(voice);
+  const outFile = path.join(tempDir, `tts-${crypto.randomUUID()}.mp3`);
+
+  try {
+    await runEdgeTts(plainText.slice(0, 2500), voiceName, outFile);
+    return outFile;
+  } catch (_) {
+    return null;
+  }
+}
+
+async function translateVideoToKhmerSrt(inputPath, targetLang = "km") {
+  const keys = getGeminiKeys();
+  if (!keys.length) {
+    throw new Error("មិនមាន Gemini API Key ក្នុង Render Environment Variables");
+  }
+
+  const fileBytes = fs.readFileSync(inputPath);
+  const base64Data = fileBytes.toString("base64");
+  const ext = path.extname(inputPath).toLowerCase();
+  const mimeType = ext === ".mov" ? "video/quicktime" : "video/mp4";
+
+  const prompt =
+    `ស្តាប់សំឡេង និងមើលអក្សរក្នុងវីដេអូនេះ រួចបង្កើតជាអត្ថបទរត់ទម្រង់ SRT ជាភាសាខ្មែរ (${targetLang}) ` +
+    `ដោយមានពេលវេលាត្រឹមត្រូវ (00:00:00,000 --> 00:00:03,000)។ ` +
+    `សូមត្រឡប់តែអត្ថបទ SRT សុទ្ធ មិនបាច់មាន markdown \`\`\` ទេ។`;
+
+  const models = ["gemini-2.5-flash", "gemini-2.0-flash"];
+  let lastError = null;
+
+  for (const key of keys) {
+    for (const model of models) {
+      try {
+        const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(key)}`;
+        const resp = await fetch(url, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            contents: [{
+              parts: [
+                { inline_data: { mime_type: mimeType, data: base64Data } },
+                { text: prompt }
+              ]
+            }]
+          })
+        });
+
+        const data = await resp.json();
+        if (!resp.ok) {
+          throw new Error(data?.error?.message || `Gemini HTTP ${resp.status}`);
+        }
+
+        const text = data?.candidates?.[0]?.content?.parts
+          ?.map(p => p.text || "")
+          .join("")
+          .replace(/^```(?:srt)?\s*/i, "")
+          .replace(/```$/i, "")
+          .trim();
+
+        if (text) return text;
+      } catch (err) {
+        lastError = err;
+      }
+    }
+  }
+
+  throw new Error("បកប្រែ SRT បរាជ័យ: " + (lastError?.message || "Unknown error"));
+}
+
 app.get("/api/health", (_req, res) => {
   res.json({
     ok: true,
     service: "BONGSAO 9:16 PRO v4",
-    version: "4.0.0",
+    version: "4.1.0",
     geminiKeysConfigured: getGeminiKeys().length,
     videoUpload: true,
     portraitConversion: true,
     videoChunking: true,
-    khmerTTS: false,
-    automaticBlur: false,
+    khmerTTS: true,
+    automaticBlur: true,
     output: {
       width: 1080,
       height: 1920,
@@ -109,12 +224,54 @@ app.post("/api/upload", upload.single("video"), (req, res) => {
   });
 });
 
+app.post("/api/translate-srt", asyncRoute(async (req, res) => {
+  const input = getUploadedVideo(req.body.fileId);
+  const targetLang = req.body.targetLang || "km";
+  const srtText = await translateVideoToKhmerSrt(input, targetLang);
+
+  res.json({
+    ok: true,
+    srtText
+  });
+}));
+
 app.post("/api/process/portrait", asyncRoute(async (req, res) => {
   const input = getUploadedVideo(req.body.fileId);
   const name = crypto.randomUUID() + "-portrait.mp4";
   const output = path.join(outputDir, name);
 
-  await videoEngine.createPortraitVideo(input, output);
+  const blur = req.body.blur || {
+    enabled: true,
+    x: 18,
+    y: 88,
+    width: 80,
+    height: 12
+  };
+  const srtText = req.body.srtText || "";
+  const voice = req.body.voice || "km-KH-PisethNeural";
+  const originalAudio = req.body.originalAudio !== false;
+
+  let voiceAudioPath = null;
+  if (srtText.trim()) {
+    voiceAudioPath = await generateKhmerVoiceFromSrt(srtText, voice);
+  }
+
+  try {
+    if (typeof videoEngine.renderEditedVideo === "function") {
+      await videoEngine.renderEditedVideo(input, output, {
+        blur,
+        srtText,
+        voiceAudioPath,
+        originalAudio
+      });
+    } else {
+      await videoEngine.createPortraitVideo(input, output);
+    }
+  } finally {
+    if (voiceAudioPath && fs.existsSync(voiceAudioPath)) {
+      fs.unlinkSync(voiceAudioPath);
+    }
+  }
 
   res.json({
     ok: true,
