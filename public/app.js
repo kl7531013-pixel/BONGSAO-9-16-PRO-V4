@@ -1,4 +1,3 @@
-
 "use strict";
 
 const $ = id => document.getElementById(id);
@@ -21,6 +20,12 @@ function backend() {
   return $("backendUrl").value.trim().replace(/\/+$/, "");
 }
 
+function joinUrl(base, path) {
+  if (!path) return "";
+  if (/^https?:\/\//i.test(path)) return path;
+  return base.replace(/\/+$/, "") + "/" + path.replace(/^\/+/, "");
+}
+
 async function api(endpoint, options = {}) {
   const response = await fetch(backend() + endpoint, options);
   const data = await response.json();
@@ -30,6 +35,24 @@ async function api(endpoint, options = {}) {
   }
 
   return data;
+}
+
+function getEditorPayload(fileId) {
+  return {
+    fileId,
+    chunkDuration: Number($("chunkDuration")?.value || 0),
+    originalAudio: Boolean($("originalAudio")?.checked),
+    targetLang: $("targetLang")?.value || "km",
+    voice: $("voiceSelect")?.value || "km-KH-SreymomNeural",
+    srtText: $("srtText")?.value || "",
+    blur: {
+      enabled: Boolean($("blurEnabled")?.checked ?? true),
+      x: Number($("blurX")?.value || 0),
+      y: Number($("blurY")?.value || 0),
+      width: Number($("blurW")?.value || 0),
+      height: Number($("blurH")?.value || 0)
+    }
+  };
 }
 
 // Select video
@@ -156,27 +179,53 @@ $("startTranslate").onclick = async () => {
   try {
     progress(10);
     status("កំពុង Upload វីដេអូ...");
-
     const fileId = await uploadVideo();
 
-    progress(35);
-    status("កំពុងបម្លែងជា 9:16...");
+    const payload = getEditorPayload(fileId);
+
+    if (!payload.srtText.trim()) {
+      progress(30);
+      status("កំពុងបកប្រែ និងបង្កើត SRT ខ្មែរ...");
+      try {
+        const subRes = await api("/api/translate-srt", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            fileId,
+            targetLang: payload.targetLang,
+            voice: payload.voice
+          })
+        });
+        if (subRes.srtText && $("srtText")) {
+          $("srtText").value = subRes.srtText;
+          payload.srtText = subRes.srtText;
+        }
+      } catch (_) {}
+    }
+
+    progress(60);
+    status("កំពុង Render 9:16 + Blur + SRT + សំឡេង AI...");
 
     const result = await api("/api/process/portrait", {
       method: "POST",
-      headers: {
-        "Content-Type": "application/json"
-      },
-      body: JSON.stringify({ fileId })
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload)
     });
 
-    outputUrl = backend() + result.file.downloadUrl;
+    const downloadPath = result.file?.downloadUrl || result.downloadUrl;
+    if (!downloadPath) {
+      throw new Error("Server មិនបានបញ្ជូន downloadUrl មកវិញទេ");
+    }
+
+    outputUrl = joinUrl(backend(), downloadPath);
+
+    video.src = outputUrl;
+    video.muted = false;
+    video.load();
 
     progress(100);
-    status("បម្លែង MP4 រួចរាល់!");
-
+    status("បម្លែង MP4 រួចរាល់! (ផ្ទៀងផ្ទាត់ក្នុង Player មុនទាញយក)");
     $("downloadMp4").disabled = false;
-
   } catch (err) {
     progress(0);
     status("បរាជ័យ: " + err.message);
