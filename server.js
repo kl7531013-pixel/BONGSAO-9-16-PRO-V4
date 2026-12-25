@@ -1,8 +1,8 @@
 "use strict";
 
 /* ==========================================
-   BONGSAO 9:16 PRO V4.1
-   COMPLETE VIDEO BACKEND
+   BONGSAO 9:16 PRO V4.2
+   BACKGROUND JOB + POLLING VIDEO BACKEND
    Node.js 20 + Express + FFmpeg + Gemini
 ========================================== */
 
@@ -38,38 +38,50 @@ app.use(express.static(PUBLIC));
 app.use((req, res, next) => {
   res.setHeader("Access-Control-Allow-Origin", "*");
   res.setHeader("Access-Control-Allow-Methods", "GET,POST,HEAD,OPTIONS");
-  res.setHeader(
-    "Access-Control-Allow-Headers",
-    "Content-Type,Authorization"
-  );
+  res.setHeader("Access-Control-Allow-Headers", "Content-Type,Authorization");
   if (req.method === "OPTIONS") return res.sendStatus(204);
   next();
 });
 
 /* ==========================================
-   PERSISTENT JOBS MAP
+   PERSISTENT FILES & RENDER JOBS
 ========================================== */
 
-const jobs = new Map();
+const filesMap = new Map();
+const renderJobs = new Map(); // jobId -> { id, status, progress, message, downloadUrl, error, updatedAt }
 
-function loadJobs() {
+function loadFilesMap() {
   try {
     if (!fs.existsSync(JOBS_FILE)) return;
     const raw = JSON.parse(fs.readFileSync(JOBS_FILE, "utf8"));
     for (const [id, filePath] of Object.entries(raw || {})) {
       if (typeof filePath === "string" && fs.existsSync(filePath)) {
-        jobs.set(id, filePath);
+        filesMap.set(id, filePath);
       }
     }
   } catch (_) {}
 }
 
-function saveJobs() {
-  const obj = Object.fromEntries(jobs.entries());
+function saveFilesMap() {
+  const obj = Object.fromEntries(filesMap.entries());
   fsp.writeFile(JOBS_FILE, JSON.stringify(obj, null, 2), "utf8").catch(() => {});
 }
 
-loadJobs();
+loadFilesMap();
+
+function setRenderJob(id, patch) {
+  const prev = renderJobs.get(id) || {
+    id,
+    status: "queued",
+    progress: 5,
+    message: "កំពុងត្រៀម...",
+    downloadUrl: null,
+    error: null
+  };
+  const next = { ...prev, ...patch, updatedAt: Date.now() };
+  renderJobs.set(id, next);
+  return next;
+}
 
 /* ==========================================
    GEMINI MULTI API KEYS
@@ -113,35 +125,25 @@ async function geminiRequest(contents, generationConfig = {}) {
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             contents,
-            generationConfig: {
-              temperature: 0.2,
-              ...generationConfig
-            }
+            generationConfig: { temperature: 0.2, ...generationConfig }
           }),
           signal: AbortSignal.timeout(180000)
         }
       );
 
       const data = await response.json().catch(() => ({}));
-
       if (!response.ok) {
-        lastError = new Error(
-          data.error?.message || `Gemini HTTP ${response.status}`
-        );
+        lastError = new Error(data.error?.message || `Gemini HTTP ${response.status}`);
         continue;
       }
 
       keyIndex = (index + 1) % keys.length;
-
       const result = data.candidates?.[0]?.content?.parts
         ?.map(p => p.text || "")
         .join("")
         .trim();
 
-      if (!result) {
-        throw new Error("Gemini មិនបានបញ្ជូនអត្ថបទមកវិញ");
-      }
-
+      if (!result) throw new Error("Gemini មិនបានបញ្ជូនអត្ថបទមកវិញ");
       return result;
     } catch (error) {
       lastError = error;
@@ -158,9 +160,7 @@ async function geminiRequest(contents, generationConfig = {}) {
 const storage = multer.diskStorage({
   destination: UPLOADS,
   filename: (req, file, cb) => {
-    const ext = path
-      .extname(file.originalname || ".mp4")
-      .replace(/[^a-zA-Z0-9.]/g, "");
+    const ext = path.extname(file.originalname || ".mp4").replace(/[^a-zA-Z0-9.]/g, "");
     cb(null, crypto.randomUUID() + (ext || ".mp4"));
   }
 });
@@ -185,11 +185,11 @@ async function removeFile(file) {
 
 function getFile(id) {
   if (!id || !/^[a-f0-9-]{36}$/i.test(id)) {
-    throw new Error("Video File ID មិនត្រឹមត្រូវ");
+    throw new Error("Video File ID មិនត្រឹមត្រូវ។ សូម Upload វីដេអូសារជាថ្មី។");
   }
-  const file = jobs.get(id);
+  const file = filesMap.get(id);
   if (!file || !fs.existsSync(file)) {
-    throw new Error("រកមិនឃើញឯកសារវីដេអូ");
+    throw new Error("រកមិនឃើញឯកសារវីដេអូ (Server អាច Restart)។ សូម Upload ឡើងវិញ។");
   }
   return file;
 }
@@ -198,12 +198,9 @@ function getFile(id) {
    FFMPEG HELPERS
 ========================================== */
 
-function runCommand(command, args, timeout = 600000) {
+function runCommand(command, args, timeout = 1800000, onProgress = null) {
   return new Promise((resolve, reject) => {
-    const proc = spawn(command, args, {
-      stdio: ["ignore", "ignore", "pipe"]
-    });
-
+    const proc = spawn(command, args, { stdio: ["ignore", "ignore", "pipe"] });
     let stderr = "";
     let finished = false;
 
@@ -217,8 +214,10 @@ function runCommand(command, args, timeout = 600000) {
     }, timeout);
 
     proc.stderr.on("data", chunk => {
-      stderr += chunk.toString();
+      const text = chunk.toString();
+      stderr += text;
       if (stderr.length > 16000) stderr = stderr.slice(-16000);
+      if (onProgress) onProgress(text);
     });
 
     proc.on("error", error => {
@@ -240,8 +239,8 @@ function runCommand(command, args, timeout = 600000) {
   });
 }
 
-function runFFmpeg(args) {
-  return runCommand("ffmpeg", args);
+function runFFmpeg(args, timeout = 1800000, onProgress = null) {
+  return runCommand("ffmpeg", args, timeout, onProgress);
 }
 
 async function checkFFmpeg() {
@@ -251,6 +250,30 @@ async function checkFFmpeg() {
   } catch (_) {
     return false;
   }
+}
+
+function parseTimeToSec(str) {
+  const m = String(str).match(/(\d+):(\d+):(\d+(?:\.\d+)?)/);
+  if (!m) return 0;
+  return Number(m[1]) * 3600 + Number(m[2]) * 60 + Number(m[3]);
+}
+
+async function getVideoDurationSec(filePath) {
+  return new Promise(resolve => {
+    const proc = spawn("ffprobe", [
+      "-v", "error",
+      "-show_entries", "format=duration",
+      "-of", "default=noprint_wrappers=1:nokey=1",
+      filePath
+    ]);
+    let out = "";
+    proc.stdout.on("data", d => (out += d.toString()));
+    proc.on("close", () => {
+      const n = Number(out.trim());
+      resolve(Number.isFinite(n) && n > 0 ? n : 0);
+    });
+    proc.on("error", () => resolve(0));
+  });
 }
 
 function num(value, fallback, min, max) {
@@ -276,11 +299,7 @@ function parseBoolean(value, fallback = true) {
 }
 
 function splitSrt(text) {
-  return String(text)
-    .trim()
-    .replace(/\r/g, "")
-    .split(/\n\s*\n/)
-    .filter(Boolean);
+  return String(text).trim().replace(/\r/g, "").split(/\n\s*\n/).filter(Boolean);
 }
 
 function cleanSrtOutput(raw) {
@@ -325,7 +344,7 @@ async function health(req, res) {
   const apkAvailable = fs.existsSync(APK_FILE_PATH) || isSafeHttpUrl(APK_RELEASE_URL);
   res.json({
     ok: true,
-    service: "BONGSAO 9:16 PRO v4.1",
+    service: "BONGSAO 9:16 PRO v4.2",
     geminiKeysConfigured: keys.length,
     geminiReady: keys.length > 0,
     ffmpegReady,
@@ -346,16 +365,12 @@ app.post("/api/upload", upload.single("video"), (req, res) => {
       return res.status(400).json({ ok: false, error: "សូមជ្រើសរើសវីដេអូ" });
     }
     const id = crypto.randomUUID();
-    jobs.set(id, req.file.path);
-    saveJobs();
+    filesMap.set(id, req.file.path);
+    saveFilesMap();
 
     res.json({
       ok: true,
-      file: {
-        id,
-        name: req.file.originalname,
-        size: req.file.size
-      }
+      file: { id, name: req.file.originalname, size: req.file.size }
     });
   } catch (error) {
     res.status(500).json({ ok: false, error: error.message });
@@ -373,14 +388,8 @@ app.post("/api/transcribe-translate", async (req, res) => {
     const input = getFile(fileId);
 
     await runFFmpeg([
-      "-y",
-      "-i", input,
-      "-vn",
-      "-ac", "1",
-      "-ar", "16000",
-      "-b:a", "48k",
-      tempAudio
-    ]);
+      "-y", "-i", input, "-vn", "-ac", "1", "-ar", "16000", "-b:a", "48k", tempAudio
+    ], 300000);
 
     const stat = await fsp.stat(tempAudio);
     if (stat.size > 18 * 1024 * 1024) {
@@ -391,7 +400,6 @@ app.post("/api/transcribe-translate", async (req, res) => {
     }
 
     const base64Audio = (await fsp.readFile(tempAudio)).toString("base64");
-
     const prompt = `
 Listen to this video's audio and generate a clean, accurate SRT subtitle file translated into ${targetLang}.
 Rules:
@@ -405,18 +413,12 @@ Rules:
         role: "user",
         parts: [
           { text: prompt },
-          {
-            inline_data: {
-              mime_type: "audio/mpeg",
-              data: base64Audio
-            }
-          }
+          { inline_data: { mime_type: "audio/mpeg", data: base64Audio } }
         ]
       }
     ]);
 
-    const srtText = cleanSrtOutput(raw);
-    res.json({ ok: true, srtText });
+    res.json({ ok: true, srtText: cleanSrtOutput(raw) });
   } catch (error) {
     console.error("TRANSCRIBE ERROR:", error);
     res.status(500).json({ ok: false, error: error.message });
@@ -433,12 +435,8 @@ app.post("/api/translate-srt", async (req, res) => {
   try {
     const source = String(req.body?.srtText || "").trim();
     const targetLang = String(req.body?.targetLang || "Khmer").trim();
-
     if (!source) {
-      return res.status(400).json({
-        ok: false,
-        error: "សូមបញ្ចូលអត្ថបទ SRT ជាមុន"
-      });
+      return res.status(400).json({ ok: false, error: "សូមបញ្ចូលអត្ថបទ SRT ជាមុន" });
     }
 
     const blocks = splitSrt(source);
@@ -446,10 +444,8 @@ app.post("/api/translate-srt", async (req, res) => {
 
     for (let i = 0; i < blocks.length; i += 15) {
       const batch = blocks.slice(i, i + 15).join("\n\n");
-
       const prompt = `
 Translate subtitle dialogue into natural ${targetLang}.
-
 Rules:
 - Preserve every subtitle number.
 - Preserve every timestamp exactly.
@@ -461,18 +457,11 @@ Rules:
 SRT:
 ${batch}
 `;
-
-      const result = await geminiRequest([
-        { role: "user", parts: [{ text: prompt }] }
-      ]);
-
+      const result = await geminiRequest([{ role: "user", parts: [{ text: prompt }] }]);
       translated.push(cleanSrtOutput(result));
     }
 
-    res.json({
-      ok: true,
-      srtText: translated.join("\n\n")
-    });
+    res.json({ ok: true, srtText: translated.join("\n\n") });
   } catch (error) {
     console.error("SRT ERROR:", error);
     res.status(500).json({ ok: false, error: error.message });
@@ -480,121 +469,149 @@ ${batch}
 });
 
 /* ==========================================
-   VIDEO PROCESSING 9:16
+   BACKGROUND VIDEO RENDERING (9:16)
 ========================================== */
 
-app.post("/api/process/portrait", async (req, res) => {
-  const body = req.body || {};
-  let srtPath = null;
+async function startPortraitJob(body) {
+  const input = getFile(body.fileId);
+  const jobId = crypto.randomUUID();
+  const output = path.join(OUTPUTS, `${jobId}.mp4`);
+  const srtPath = path.join(UPLOADS, `${jobId}.srt`);
+  const hasSrt = typeof body.srtText === "string" && body.srtText.trim().length > 0;
 
-  try {
-    const input = getFile(body.fileId);
-    const jobId = crypto.randomUUID();
-    const output = path.join(OUTPUTS, `${jobId}.mp4`);
+  setRenderJob(jobId, {
+    status: "processing",
+    progress: 10,
+    message: "កំពុងចាប់ផ្ដើម FFmpeg...",
+    downloadUrl: null,
+    error: null
+  });
 
-    const blur = body.blur || {};
-    const bx = num(pct(blur.x, 0.05), 0.05, 0, 0.99);
-    const by = num(pct(blur.y, 0.75), 0.75, 0, 0.99);
-    const bw = num(pct(blur.width, 0.9), 0.9, 0.02, 1 - bx);
-    const bh = num(pct(blur.height, 0.19), 0.19, 0.02, 1 - by);
-    const blurEnabled = parseBoolean(blur.enabled, true);
-    const radius = num(body.blurAmount ?? blur.amount, 26, 0, 30);
+  (async () => {
+    try {
+      const duration = await getVideoDurationSec(input);
+      const is1080 = body.resolution === "1080p";
+      const outW = is1080 ? 1080 : 720;
+      const outH = is1080 ? 1920 : 1280;
 
-    const filters = [
-      "[0:v]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,setsar=1[vbase]"
-    ];
+      const blur = body.blur || {};
+      const bx = num(pct(blur.x, 0.05), 0.05, 0, 0.99);
+      const by = num(pct(blur.y, 0.75), 0.75, 0, 0.99);
+      const bw = num(pct(blur.width, 0.9), 0.9, 0.02, 1 - bx);
+      const bh = num(pct(blur.height, 0.19), 0.19, 0.02, 1 - by);
+      const blurEnabled = parseBoolean(blur.enabled, true);
+      const radius = num(body.blurAmount ?? blur.amount, 26, 0, 30);
 
-    let current = "[vbase]";
+      const filters = [
+        `[0:v]scale=${outW}:${outH}:force_original_aspect_ratio=increase,crop=${outW}:${outH},setsar=1[vbase]`
+      ];
+      let current = "[vbase]";
 
-    if (blurEnabled && radius > 0) {
-      const px = even(bx * 1080);
-      const py = even(by * 1920);
-      const pw = even(Math.min(bw * 1080, 1080 - px));
-      const ph = even(Math.min(bh * 1920, 1920 - py));
-      const safeX = Math.max(0, Math.min(px, 1080 - pw));
-      const safeY = Math.max(0, Math.min(py, 1920 - ph));
-      const luma = Math.max(2, Math.min(30, Math.round(radius)));
+      if (blurEnabled && radius > 0) {
+        const px = even(bx * outW);
+        const py = even(by * outH);
+        const pw = even(Math.min(bw * outW, outW - px));
+        const ph = even(Math.min(bh * outH, outH - py));
+        const safeX = Math.max(0, Math.min(px, outW - pw));
+        const safeY = Math.max(0, Math.min(py, outH - ph));
+        const luma = Math.max(2, Math.min(20, Math.round(radius * 0.65)));
 
-      filters.push("[vbase]split=2[base][src]");
-      filters.push(
-        `[src]crop=${pw}:${ph}:${safeX}:${safeY},boxblur=${luma}:3[blur]`
-      );
-      filters.push(`[base][blur]overlay=${safeX}:${safeY}:shortest=1[vblur]`);
-      current = "[vblur]";
-    }
-
-    if (typeof body.srtText === "string" && body.srtText.trim()) {
-      srtPath = path.join(UPLOADS, `${jobId}.srt`);
-      await fsp.writeFile(srtPath, body.srtText.replace(/\r\n/g, "\n"), "utf8");
-
-      const escaped = srtPath
-        .replace(/\\/g, "/")
-        .replace(/:/g, "\\:")
-        .replace(/'/g, "\\'")
-        .replace(/\[/g, "\\[")
-        .replace(/\]/g, "\\]");
-
-      const fontsDir = findKhmerFontsDir();
-      const fontsOpt = fontsDir
-        ? `:fontsdir='${fontsDir.replace(/:/g, "\\:")}'`
-        : "";
-
-      filters.push(
-        `${current}subtitles='${escaped}':charenc=UTF-8${fontsOpt}:force_style='FontName=Noto Sans Khmer,FontSize=18,Alignment=2,MarginV=240,Outline=2,Shadow=1'[vsub]`
-      );
-      current = "[vsub]";
-    }
-
-    const args = [
-      "-y",
-      "-i", input,
-      "-filter_complex", filters.join(";"),
-      "-map", current
-    ];
-
-    const originalAudio = parseBoolean(body.originalAudio, true);
-    if (originalAudio) {
-      args.push("-map", "0:a?", "-c:a", "aac", "-b:a", "128k");
-    } else {
-      args.push("-an");
-    }
-
-    args.push(
-      "-c:v", "libx264",
-      "-preset", "veryfast",
-      "-crf", "23",
-      "-pix_fmt", "yuv420p",
-      "-r", "30",
-      "-movflags", "+faststart",
-      "-max_muxing_queue_size", "2048",
-      output
-    );
-
-    await runFFmpeg(args);
-
-    if (!fs.existsSync(output) || fs.statSync(output).size === 0) {
-      throw new Error("MP4 មិនត្រូវបានបង្កើត");
-    }
-
-    res.json({
-      ok: true,
-      file: {
-        id: jobId,
-        downloadUrl: `/api/download/${jobId}`
+        filters.push("[vbase]split=2[base][src]");
+        filters.push(`[src]crop=${pw}:${ph}:${safeX}:${safeY},boxblur=${luma}:2[blur]`);
+        filters.push(`[base][blur]overlay=${safeX}:${safeY}:shortest=1[vblur]`);
+        current = "[vblur]";
       }
-    });
-  } catch (error) {
-    console.error("VIDEO PROCESS ERROR:", error);
-    if (!res.headersSent) {
-      res.status(500).json({
-        ok: false,
-        error: error.message || "Video Processing Error",
-        details: error.details || ""
+
+      if (hasSrt) {
+        await fsp.writeFile(srtPath, body.srtText.replace(/\r\n/g, "\n"), "utf8");
+        const escaped = srtPath
+          .replace(/\\/g, "/")
+          .replace(/:/g, "\\:")
+          .replace(/'/g, "\\'")
+          .replace(/\[/g, "\\[")
+          .replace(/\]/g, "\\]");
+
+        const fontsDir = findKhmerFontsDir();
+        const fontsOpt = fontsDir ? `:fontsdir='${fontsDir.replace(/:/g, "\\:")}'` : "";
+        filters.push(
+          `${current}subtitles='${escaped}':charenc=UTF-8${fontsOpt}:force_style='FontName=Noto Sans Khmer,FontSize=18,Alignment=2,MarginV=240,Outline=2,Shadow=1'[vsub]`
+        );
+        current = "[vsub]";
+      }
+
+      const args = ["-y", "-i", input, "-filter_complex", filters.join(";"), "-map", current];
+      if (parseBoolean(body.originalAudio, true)) {
+        args.push("-map", "0:a?", "-c:a", "aac", "-b:a", "128k");
+      } else {
+        args.push("-an");
+      }
+
+      args.push(
+        "-c:v", "libx264",
+        "-preset", "ultrafast",
+        "-crf", "25",
+        "-pix_fmt", "yuv420p",
+        "-r", "24",
+        "-movflags", "+faststart",
+        "-max_muxing_queue_size", "2048",
+        output
+      );
+
+      await runFFmpeg(args, 1800000, chunk => {
+        if (!duration) return;
+        const m = chunk.match(/time=(\d+:\d+:\d+(?:\.\d+)?)/);
+        if (!m) return;
+        const curSec = parseTimeToSec(m[1]);
+        const ratio = Math.min(0.96, Math.max(0.15, curSec / duration));
+        setRenderJob(jobId, {
+          status: "processing",
+          progress: Math.round(ratio * 100),
+          message: `កំពុង Render (${Math.round(ratio * 100)}%)...`
+        });
       });
+
+      if (!fs.existsSync(output) || fs.statSync(output).size === 0) {
+        throw new Error("MP4 មិនត្រូវបានបង្កើត");
+      }
+
+      setRenderJob(jobId, {
+        status: "done",
+        progress: 100,
+        message: "បម្លែង MP4 រួចរាល់!",
+        downloadUrl: `/api/download/${jobId}`
+      });
+    } catch (error) {
+      console.error("VIDEO JOB ERROR:", error);
+      setRenderJob(jobId, {
+        status: "error",
+        progress: 0,
+        message: error.message || "Video Processing Error",
+        error: error.message || "Video Processing Error"
+      });
+    } finally {
+      await removeFile(srtPath);
     }
-  } finally {
-    await removeFile(srtPath);
+  })();
+
+  return jobId;
+}
+
+app.post("/api/process/portrait", async (req, res) => {
+  try {
+    const jobId = await startPortraitJob(req.body || {});
+    res.json({ ok: true, jobId, statusUrl: `/api/job/${jobId}` });
+  } catch (error) {
+    res.status(400).json({ ok: false, error: error.message });
   }
+});
+
+app.get("/api/job/:id", (req, res) => {
+  const id = req.params.id;
+  const job = renderJobs.get(id);
+  if (!job) {
+    return res.status(404).json({ ok: false, error: "រកមិនឃើញ Job" });
+  }
+  res.json({ ok: true, job });
 });
 
 /* ==========================================
@@ -659,6 +676,5 @@ app.use((err, req, res, next) => {
 });
 
 app.listen(PORT, "0.0.0.0", () => {
-  console.log(`BONGSAO 9:16 PRO v4.1 listening on ${PORT}`);
-  console.log(`Gemini Keys configured: ${getGeminiKeys().length}`);
-});
+  console.log(`BONGSAO 9:16 PRO v4.2 listening on ${PORT}`);
+  console.log(`Gemini Keys configured: ${getGeminiKeys().length
