@@ -4,191 +4,230 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>BONGSAO 9:16 PRO V4.2</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Khmer:wght@400;600;700;800&display=swap" rel="stylesheet" />
   <style>
     :root {
-      --bg: #070d14;
-      --card: #0e1924;
-      --card-2: #122130;
-      --border: rgba(45, 226, 198, 0.25);
-      --neon: #2de2c6;
-      --neon-2: #14b8a6;
-      --danger: #b91c1c;
-      --text: #e6f4f1;
-      --muted: #8ea9b5;
+      --bg-0: #040911;
+      --bg-1: #07131f;
+      --panel: rgba(9, 22, 36, 0.88);
+      --panel-2: rgba(13, 31, 49, 0.92);
+      --line: rgba(45, 226, 198, 0.24);
+      --line-strong: rgba(45, 226, 198, 0.58);
+      --cyan: #2de2c6;
+      --teal: #0ea5e9;
+      --emerald: #22c55e;
+      --danger: #ef4444;
+      --txt: #ecfdf9;
+      --muted: #8aa9b8;
+      --glow: 0 0 24px rgba(45, 226, 198, 0.16);
     }
+
     * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
-    body {
+
+    html, body {
       margin: 0;
-      background: radial-gradient(circle at top, #0e2233 0%, var(--bg) 60%);
-      color: var(--text);
+      padding: 0;
+      min-height: 100%;
+      background:
+        radial-gradient(ellipse 85% 45% at 50% -8%, rgba(45, 226, 198, 0.18), transparent 65%),
+        radial-gradient(ellipse 65% 40% at 85% 15%, rgba(14, 165, 233, 0.12), transparent 60%),
+        linear-gradient(180deg, var(--bg-1) 0%, var(--bg-0) 100%);
+      color: var(--txt);
       font-family: "Noto Sans Khmer", system-ui, -apple-system, sans-serif;
-      padding: 14px 14px 96px;
     }
-    .app { max-width: 720px; margin: 0 auto; }
-    .header {
+
+    .shell { max-width: 760px; margin: 0 auto; padding: 14px 12px 104px; }
+
+    .topbar {
+      position: sticky; top: 10px; z-index: 40;
       display: flex; align-items: center; justify-content: space-between; gap: 10px;
-      background: var(--card); border: 1px solid var(--border); border-radius: 16px;
-      padding: 14px 16px; margin-bottom: 12px;
+      padding: 12px 16px; border-radius: 20px;
+      background: rgba(6, 16, 27, 0.86); backdrop-filter: blur(14px);
+      border: 1px solid var(--line-strong); box-shadow: var(--glow); margin-bottom: 14px;
     }
-    .title { font-size: 18px; font-weight: 700; color: var(--neon); margin: 0; }
-    .sub { font-size: 12px; color: var(--muted); margin-top: 2px; }
-    .layout { display: grid; grid-template-columns: 52px 1fr; gap: 10px; }
-    .step-rail { display: flex; flex-direction: column; gap: 8px; }
-    .step-btn {
-      width: 52px; height: 52px; border-radius: 14px;
-      border: 1px solid var(--border); background: var(--card);
-      color: var(--text); font-weight: 700; font-size: 16px; cursor: pointer;
+
+    .brand-title {
+      margin: 0; font-size: 17px; font-weight: 800; letter-spacing: 0.3px;
+      background: linear-gradient(90deg, #5ff5de, #38bdf8);
+      -webkit-background-clip: text; -webkit-text-fill-color: transparent;
     }
-    .step-btn.active {
-      background: linear-gradient(135deg, var(--neon), var(--neon-2));
-      color: #05201e; border-color: transparent;
+
+    .brand-sub { font-size: 12px; color: var(--muted); margin-top: 2px; }
+
+    .workspace { display: grid; grid-template-columns: 54px minmax(0, 1fr); gap: 12px; align-items: start; }
+    .rail { position: sticky; top: 86px; display: flex; flex-direction: column; gap: 8px; }
+
+    .rail-btn {
+      width: 54px; height: 50px; border-radius: 16px; border: 1px solid var(--line);
+      background: var(--panel); color: var(--txt); font-weight: 800; font-size: 15px; cursor: pointer;
     }
-    .stack { display: flex; flex-direction: column; gap: 12px; }
-    .card {
-      background: var(--card); border: 1px solid var(--border); border-radius: 16px;
-      padding: 14px;
+
+    .rail-btn.active {
+      background: linear-gradient(135deg, var(--cyan), var(--teal));
+      color: #03191c; border-color: transparent; box-shadow: 0 0 18px rgba(45, 226, 198, 0.42);
     }
-    .card h3 { margin: 0 0 10px; font-size: 16px; color: var(--neon); }
+
+    .cards { display: flex; flex-direction: column; gap: 14px; }
+    .card { background: var(--panel); border: 1px solid var(--line); border-radius: 22px; padding: 16px; box-shadow: var(--glow); }
+    .card-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 12px; }
+    .card-title { margin: 0; font-size: 15px; font-weight: 800; color: var(--cyan); }
+
+    .pill {
+      font-size: 11px; padding: 4px 10px; border-radius: 999px;
+      background: rgba(45, 226, 198, 0.12); border: 1px solid rgba(45, 226, 198, 0.3);
+      color: #99f6e4; white-space: nowrap;
+    }
+
     .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
-    button, .btn {
-      border: 0; border-radius: 12px; padding: 11px 14px; font-size: 14px;
-      font-weight: 700; cursor: pointer; color: #05201e;
-      background: linear-gradient(135deg, var(--neon), var(--neon-2));
+
+    .btn, button {
+      border: 0; border-radius: 14px; padding: 11px 15px; font-family: inherit;
+      font-size: 13.5px; font-weight: 700; cursor: pointer; color: #03191c;
+      background: linear-gradient(135deg, var(--cyan), #38bdf8);
       text-decoration: none; display: inline-flex; align-items: center; justify-content: center; gap: 6px;
     }
-    button.secondary {
-      background: var(--card-2); color: var(--text); border: 1px solid var(--border);
+
+    button.ghost { background: var(--panel-2); color: var(--txt); border: 1px solid var(--line); }
+    button.danger { background: linear-gradient(135deg, #dc2626, #991b1b); color: #fff; }
+    button:disabled { opacity: 0.45; cursor: not-allowed; }
+
+    input[type="file"] {
+      flex: 1 1 200px; color: var(--muted); font-size: 13px; padding: 8px;
+      border-radius: 14px; border: 1px dashed var(--line-strong); background: rgba(4, 12, 20, 0.7);
     }
-    button.danger { background: var(--danger); color: #fff; }
-    button:disabled { opacity: 0.5; cursor: not-allowed; }
-    input[type="text"], select, textarea {
-      width: 100%; border-radius: 12px; border: 1px solid var(--border);
-      background: #08121b; color: var(--text); padding: 10px 12px; font-size: 14px;
-      font-family: inherit;
+
+    select, textarea {
+      width: 100%; border-radius: 14px; border: 1px solid var(--line);
+      background: rgba(4, 12, 20, 0.85); color: var(--txt); padding: 11px 13px;
+      font-family: inherit; font-size: 13.5px; outline: none;
     }
-    textarea { min-height: 150px; resize: vertical; }
-    .stage-wrap {
-      position: relative; width: 100%; max-width: 340px; aspect-ratio: 9 / 16;
-      margin: 10px auto; background: #000; border-radius: 14px; overflow: hidden;
-      border: 1px solid var(--border); touch-action: none;
+
+    textarea { min-height: 155px; resize: vertical; line-height: 1.55; }
+
+    .check {
+      display: inline-flex; align-items: center; gap: 6px; font-size: 13px;
+      padding: 8px 11px; border-radius: 12px; background: rgba(4, 12, 20, 0.55); border: 1px solid var(--line);
     }
+
+    .stage-frame {
+      position: relative; width: 100%; max-width: 330px; aspect-ratio: 9 / 16;
+      margin: 6px auto 12px; border-radius: 20px; overflow: hidden; background: #000;
+      border: 1.5px solid var(--line-strong); touch-action: none;
+    }
+
     video { width: 100%; height: 100%; object-fit: cover; display: block; }
+
     .blur-box {
-      position: absolute; border: 2px solid var(--neon);
-      background: rgba(45, 226, 198, 0.22); border-radius: 8px;
-      cursor: move; touch-action: none;
+      position: absolute; border: 2px solid var(--cyan); background: rgba(45, 226, 198, 0.22);
+      backdrop-filter: blur(5px); border-radius: 10px; cursor: move; touch-action: none;
     }
-    .bar-wrap {
-      width: 100%; height: 14px; background: #1e293b; border-radius: 999px;
-      overflow: hidden; margin: 10px 0 6px;
+
+    .meter {
+      width: 100%; height: 16px; border-radius: 999px; overflow: hidden;
+      background: rgba(15, 23, 42, 0.95); border: 1px solid var(--line); margin: 6px 0 8px;
     }
-    .bar-fill {
-      height: 100%; width: 0%; background: linear-gradient(90deg, #16a34a, var(--neon));
-      transition: width 0.3s ease;
+
+    .meter-fill {
+      height: 100%; width: 0%;
+      background: linear-gradient(90deg, var(--emerald), var(--cyan), #38bdf8);
+      transition: width 0.35s ease;
     }
-    .msg { font-size: 13px; color: var(--muted); line-height: 1.5; white-space: pre-wrap; }
-    .ok { color: #4ade80; }
-    .err { color: #f87171; }
+
+    .status { font-size: 13px; color: var(--muted); margin-top: 8px; line-height: 1.55; white-space: pre-wrap; }
+    .status.ok { color: #4ade80; }
+    .status.err { color: #f87171; }
+
     .dock {
-      position: fixed; left: 50%; bottom: 12px; transform: translateX(-50%);
-      width: calc(100% - 24px); max-width: 680px;
-      background: rgba(11, 22, 33, 0.94); backdrop-filter: blur(10px);
-      border: 1px solid var(--border); border-radius: 999px;
-      padding: 8px 12px; display: flex; justify-content: space-around; gap: 6px; z-index: 50;
+      position: fixed; left: 50%; bottom: 14px; transform: translateX(-50%); z-index: 50;
+      width: calc(100% - 24px); max-width: 680px; display: grid; grid-template-columns: repeat(4, 1fr);
+      gap: 6px; padding: 7px; border-radius: 999px;
+      background: rgba(6, 16, 27, 0.92); backdrop-filter: blur(16px); border: 1px solid var(--line-strong);
     }
-    .dock button {
-      background: transparent; color: var(--text); padding: 8px 12px; border-radius: 999px;
-      font-size: 13px;
-    }
-    .dock button.active {
-      background: linear-gradient(135deg, var(--neon), var(--neon-2)); color: #05201e;
-    }
+
+    .dock button { background: transparent; color: var(--txt); padding: 9px 10px; border-radius: 999px; font-size: 12.5px; }
+    .dock button.active { background: linear-gradient(135deg, var(--cyan), #38bdf8); color: #03191c; }
   </style>
 </head>
 <body>
-  <div class="app">
-    <div class="header">
+  <div class="shell">
+    <header class="topbar">
       <div>
-        <h1 class="title">BONGSAO 9:16 PRO V4.2</h1>
-        <div class="sub" id="serverStatus">មិនទាន់ពិនិត្យ Server</div>
+        <h1 class="brand-title">BONGSAO 9:16 PRO V4.2</h1>
+        <div class="brand-sub" id="serverStatus">មិនទាន់ពិនិត្យ Server</div>
       </div>
-      <button class="secondary" id="btnHealth" type="button">🔌 ពិនិត្យ Server</button>
-    </div>
+      <button class="ghost" id="btnHealth" type="button">🔌 ពិនិត្យ Server</button>
+    </header>
 
-    <div class="layout">
-      <div class="step-rail" id="stepRail">
-        <button class="step-btn active" data-step="1">1</button>
-        <button class="step-btn" data-step="2">2</button>
-        <button class="step-btn" data-step="3">3</button>
-        <button class="step-btn" data-step="4">4</button>
-        <button class="step-btn" data-step="5">5</button>
-        <button class="step-btn" data-step="6">6</button>
-        <button class="step-btn" data-step="7">7</button>
-      </div>
+    <div class="workspace">
+      <aside class="rail" id="stepRail">
+        <button class="rail-btn active" data-step="1" type="button">1</button>
+        <button class="rail-btn" data-step="2" type="button">2</button>
+        <button class="rail-btn" data-step="3" type="button">3</button>
+        <button class="rail-btn" data-step="4" type="button">4</button>
+        <button class="rail-btn" data-step="5" type="button">5</button>
+        <button class="rail-btn" data-step="6" type="button">6</button>
+        <button class="rail-btn" data-step="7" type="button">7</button>
+      </aside>
 
-      <div class="stack">
-        <!-- Step 1: Upload -->
+      <main class="cards">
         <section class="card" id="sec-1">
-          <h3>① Upload វីដេអូ</h3>
+          <div class="card-head"><h2 class="card-title">① Upload វីដេអូ</h2><span class="pill">9:16 Studio</span></div>
           <div class="row">
             <input type="file" id="videoInput" accept="video/*" />
             <button id="btnUpload" type="button">⬆ Upload</button>
           </div>
-          <div class="msg" id="uploadInfo">សូមជ្រើសរើសវីដេអូ (ណែនាំខ្លី 15–60s សម្រាប់ Render លឿន)</div>
+          <div class="status" id="uploadInfo">ជ្រើសរើសវីដេអូ (ណែនាំ 15–60s សម្រាប់ Render លឿន)</div>
         </section>
 
-        <!-- Step 2: Preview & Blur -->
         <section class="card" id="sec-2">
-          <h3>② ប្រអប់ Blur បិទអក្សរចិន (អូសលើវីដេអូបាន)</h3>
-          <div class="stage-wrap" id="stageWrap">
+          <div class="card-head"><h2 class="card-title">② ប្រអប់ Blur បិទអក្សរចិន (អូសលើវីដេអូបាន)</h2><span class="pill" id="blurBadge">ម៉ត់ 26</span></div>
+          <div class="stage-frame" id="stageWrap">
             <video id="videoPreview" controls playsinline></video>
             <div class="blur-box" id="blurBox"></div>
           </div>
           <div class="row">
-            <label><input type="checkbox" id="blurEnabled" checked /> បើក Blur</label>
-            <button class="secondary" id="btnAutoFit" type="button">🎯 Auto-Fit ខាងក្រោម</button>
-            <select id="resolutionSelect" style="width:auto;">
+            <label class="check"><input type="checkbox" id="blurEnabled" checked /> បើក Blur</label>
+            <button class="ghost" id="btnAutoFit" type="button">🎯 Auto-Fit ខាងក្រោម</button>
+            <select id="resolutionSelect" style="width:auto; min-width:165px;">
               <option value="720p" selected>720×1280 (លឿន)</option>
               <option value="1080p">1080×1920 (ធ្ងន់)</option>
             </select>
           </div>
-          <div class="msg" id="blurInfo">បានកំណត់ Blur បិទជិតអក្សរចិន (ម៉ត់ 26)</div>
+          <div class="status" id="blurInfo">បានកំណត់ Blur បិទជិតអក្សរចិន (ម៉ត់ 26)</div>
         </section>
 
-        <!-- Step 3–5: Transcribe & SRT -->
         <section class="card" id="sec-3">
-          <h3>③–⑤ សំឡេង &amp; បកប្រែ SRT ខ្មែរ</h3>
-          <div class="row" style="margin-bottom:8px;">
+          <div class="card-head"><h2 class="card-title">③–⑤ សំឡេង &amp; បកប្រែ SRT ខ្មែរ</h2><span class="pill">Gemini Multi-Key</span></div>
+          <div class="row" style="margin-bottom:10px;">
             <button id="btnTranscribe" type="button">🎙 Auto SRT (Khmer)</button>
-            <button class="secondary" id="btnTranslate" type="button">🌐 បកប្រែ SRT</button>
-            <label><input type="checkbox" id="originalAudio" checked /> រក្សាសំឡេងដើម</label>
+            <button class="ghost" id="btnTranslate" type="button">🌐 បកប្រែ SRT</button>
+            <label class="check"><input type="checkbox" id="originalAudio" checked /> រក្សាសំឡេងដើម</label>
           </div>
           <textarea id="srtText" placeholder="1&#10;00:00:00,000 --> 00:00:03,000&#10;សួស្តី"></textarea>
         </section>
 
-        <!-- Step 6: APK -->
         <section class="card" id="sec-6">
-          <h3>⑥ ទាញយក និងដំឡើង APK (Android)</h3>
-          <div class="row" style="margin-bottom:8px;">
+          <div class="card-head"><h2 class="card-title">⑥ ទាញយក និងដំឡើង APK (Android)</h2><span class="pill">Release</span></div>
+          <div class="row">
             <a class="btn" id="apkDownloadLink" href="/api/download/apk" target="_blank" rel="noopener">🤖 ទាញយក APK</a>
-            <button class="secondary" id="btnCheckApk" type="button">ពិនិត្យ APK</button>
+            <button class="ghost" id="btnCheckApk" type="button">ពិនិត្យ APK</button>
           </div>
-          <div class="msg" id="apkStatus">មិនទាន់ពិនិត្យ File APK</div>
+          <div class="status" id="apkStatus">មិនទាន់ពិនិត្យ File APK</div>
         </section>
 
-        <!-- Step 7: Render & Download MP4 -->
         <section class="card" id="sec-7">
-          <h3>⑦ បម្លែង និងទាញយក MP4</h3>
-          <div class="bar-wrap"><div class="bar-fill" id="progressFill"></div></div>
-          <div class="msg" id="progressText">0%</div>
-          <div class="msg" id="renderMsg">ត្រៀមរួចរាល់</div>
-          <div class="row" style="margin-top:10px;">
+          <div class="card-head"><h2 class="card-title">⑦ បម្លែង និងទាញយក MP4</h2><span class="pill" id="progressText">0%</span></div>
+          <div class="meter"><div class="meter-fill" id="progressFill"></div></div>
+          <div class="status" id="renderMsg">ត្រៀមរួចរាល់</div>
+          <div class="row" style="margin-top:12px;">
             <button id="btnStartRender" type="button">▶ ចាប់ផ្ដើមបម្លែង MP4</button>
             <button class="danger" id="btnCancelRender" type="button" disabled>■ បញ្ឈប់</button>
             <a class="btn" id="mp4DownloadLink" href="#" download="BONGSAO-9-16-PRO.mp4" style="display:none;">⬇ ទាញយក MP4</a>
           </div>
         </section>
-      </div>
+      </main>
     </div>
   </div>
 
@@ -198,7 +237,6 @@
     <button data-dock="sec-3" type="button">💬 SRT</button>
     <button data-dock="sec-6" type="button">🤖 APK</button>
   </nav>
-
   <script>
     const baseUrl = () => window.location.origin;
 
@@ -215,7 +253,7 @@
       $("progressFill").style.width = clamped + "%";
       $("progressText").textContent = clamped + "%";
       $("renderMsg").textContent = msg || "";
-      $("renderMsg").className = "msg " + (isErr ? "err" : "");
+      $("renderMsg").className = "status " + (isErr ? "err" : "");
     }
 
     function syncBlurBox() {
@@ -225,11 +263,11 @@
       box.style.top = (state.blur.y * 100) + "%";
       box.style.width = (state.blur.width * 100) + "%";
       box.style.height = (state.blur.height * 100) + "%";
+      $("blurBadge").textContent = `ម៉ត់ ${state.blur.amount}`;
       $("blurInfo").textContent = `បានកំណត់ Blur បិទជិតអក្សរចិន (ម៉ត់ ${state.blur.amount})`;
     }
     syncBlurBox();
 
-    // Drag blur box with touch/pointer
     (() => {
       const box = $("blurBox");
       const wrap = $("stageWrap");
@@ -244,33 +282,25 @@
       box.addEventListener("pointermove", e => {
         if (!dragging) return;
         const rect = wrap.getBoundingClientRect();
-        const dx = (e.clientX - startX) / rect.width;
-        const dy = (e.clientY - startY) / rect.height;
-        state.blur.x = Math.max(0, Math.min(1 - state.blur.width, origX + dx));
-        state.blur.y = Math.max(0, Math.min(1 - state.blur.height, origY + dy));
+        state.blur.x = Math.max(0, Math.min(1 - state.blur.width, origX + (e.clientX - startX) / rect.width));
+        state.blur.y = Math.max(0, Math.min(1 - state.blur.height, origY + (e.clientY - startY) / rect.height));
         syncBlurBox();
       });
       box.addEventListener("pointerup", () => { dragging = false; });
     })();
 
-    $("blurEnabled").addEventListener("change", e => {
-      state.blur.enabled = e.target.checked;
-      syncBlurBox();
-    });
-
+    $("blurEnabled").addEventListener("change", e => { state.blur.enabled = e.target.checked; syncBlurBox(); });
     $("btnAutoFit").addEventListener("click", () => {
       state.blur = { x: 0.05, y: 0.75, width: 0.9, height: 0.19, enabled: true, amount: 26 };
       $("blurEnabled").checked = true;
       syncBlurBox();
     });
 
-    // Step rail & dock navigation
-    document.querySelectorAll(".step-btn").forEach(btn => {
+    document.querySelectorAll(".rail-btn").forEach(btn => {
       btn.addEventListener("click", () => {
-        document.querySelectorAll(".step-btn").forEach(b => b.classList.remove("active"));
+        document.querySelectorAll(".rail-btn").forEach(b => b.classList.remove("active"));
         btn.classList.add("active");
-        const target = $("sec-" + btn.dataset.step) || $("sec-3");
-        target.scrollIntoView({ behavior: "smooth", block: "start" });
+        ($("sec-" + btn.dataset.step) || $("sec-3")).scrollIntoView({ behavior: "smooth", block: "start" });
       });
     });
 
@@ -282,38 +312,33 @@
       });
     });
 
-    // Health check
     $("btnHealth").addEventListener("click", async () => {
       $("serverStatus").textContent = "កំពុងពិនិត្យ...";
       try {
         const res = await fetch(`${baseUrl()}/api/health`);
         const data = await res.json();
-        $("serverStatus").textContent =
-          `FFmpeg: ${data.ffmpegReady ? "OK" : "NO"} | Keys: ${data.geminiKeysConfigured}`;
+        $("serverStatus").textContent = `FFmpeg: ${data.ffmpegReady ? "OK" : "NO"} | Keys: ${data.geminiKeysConfigured}`;
       } catch (e) {
         $("serverStatus").textContent = "Server error: " + e.message;
       }
     });
 
-    // Check APK
     $("btnCheckApk").addEventListener("click", async () => {
       try {
         const res = await fetch(`${baseUrl()}/api/download/apk`, { method: "HEAD" });
         if (res.ok || res.redirected) {
           $("apkStatus").textContent = "មាន File APK រួចរាល់សម្រាប់ទាញយក។";
-          $("apkStatus").className = "msg ok";
+          $("apkStatus").className = "status ok";
         } else {
-          $("apkStatus").textContent =
-            "មិនទាន់មាន File APK (404)។ សូមដាក់ file នៅ public/releases/bongsao-9-16-pro-v4.apk ឬកំណត់ APK_RELEASE_URL។";
-          $("apkStatus").className = "msg err";
+          $("apkStatus").textContent = "មិនទាន់មាន File APK (404)។ សូមដាក់ file នៅ public/releases/bongsao-9-16-pro-v4.apk ឬកំណត់ APK_RELEASE_URL។";
+          $("apkStatus").className = "status err";
         }
       } catch (e) {
         $("apkStatus").textContent = "ពិនិត្យ APK បរាជ័យ: " + e.message;
-        $("apkStatus").className = "msg err";
+        $("apkStatus").className = "status err";
       }
     });
 
-    // Upload
     $("btnUpload").addEventListener("click", async () => {
       const file = $("videoInput").files?.[0];
       if (!file) return alert("សូមជ្រើសរើសវីដេអូជាមុន");
@@ -329,14 +354,13 @@
         if (!res.ok || !data.ok) throw new Error(data.error || "Upload បរាជ័យ");
         state.fileId = data.file.id;
         $("uploadInfo").textContent = `Upload រួច: ${data.file.name} (${data.file.id.slice(0, 8)}...)`;
-        $("uploadInfo").className = "msg ok";
+        $("uploadInfo").className = "status ok";
       } catch (e) {
         $("uploadInfo").textContent = e.message;
-        $("uploadInfo").className = "msg err";
+        $("uploadInfo").className = "status err";
       }
     });
 
-    // Auto transcribe
     $("btnTranscribe").addEventListener("click", async () => {
       if (!state.fileId) return alert("សូម Upload វីដេអូជាមុន");
       $("btnTranscribe").disabled = true;
@@ -358,7 +382,6 @@
       }
     });
 
-    // Translate existing SRT
     $("btnTranslate").addEventListener("click", async () => {
       const srtText = $("srtText").value.trim();
       if (!srtText) return alert("សូមបញ្ចូល SRT ជាមុន");
@@ -381,7 +404,6 @@
       }
     });
 
-    // Background job + polling helper
     async function startPortraitRenderWithPolling(payload, onTick) {
       const startRes = await fetch(`${baseUrl()}/api/process/portrait`, {
         method: "POST",
@@ -404,9 +426,7 @@
         }
         if (onTick) onTick(data.job);
         if (data.job.status === "done") return data.job;
-        if (data.job.status === "error") {
-          throw new Error(data.job.error || "FFmpeg Render បរាជ័យ");
-        }
+        if (data.job.status === "error") throw new Error(data.job.error || "FFmpeg Render បរាជ័យ");
       }
     }
 
@@ -428,9 +448,7 @@
       };
 
       try {
-        const job = await startPortraitRenderWithPolling(payload, tick => {
-          setProgress(tick.progress, tick.message);
-        });
+        const job = await startPortraitRenderWithPolling(payload, tick => setProgress(tick.progress, tick.message));
         setProgress(100, "បម្លែង MP4 រួចរាល់!");
         $("mp4DownloadLink").href = `${baseUrl()}${job.downloadUrl}`;
         $("mp4DownloadLink").style.display = "inline-flex";
