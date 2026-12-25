@@ -9,220 +9,108 @@
   <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Khmer:wght@400;600;700;800&display=swap" rel="stylesheet" />
   <style>
     :root {
-      --bg-0: #040911;
-      --bg-1: #07131f;
-      --panel: rgba(9, 22, 36, 0.88);
-      --panel-2: rgba(13, 31, 49, 0.92);
-      --line: rgba(45, 226, 198, 0.24);
-      --line-strong: rgba(45, 226, 198, 0.58);
-      --cyan: #2de2c6;
-      --teal: #0ea5e9;
-      --emerald: #22c55e;
-      --danger: #ef4444;
-      --txt: #ecfdf9;
-      --muted: #8aa9b8;
-      --glow: 0 0 24px rgba(45, 226, 198, 0.16);
+      --bg: #070d14; --card: #0e1924; --card-2: #122130;
+      --border: rgba(45, 226, 198, 0.24); --neon: #2de2c6; --neon-2: #14b8a6;
+      --danger: #b91c1c; --text: #e6f4f1; --muted: #8ea9b5;
     }
-
     * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
-
-    html, body {
-      margin: 0;
-      padding: 0;
-      min-height: 100%;
-      background:
-        radial-gradient(ellipse 85% 45% at 50% -8%, rgba(45, 226, 198, 0.18), transparent 65%),
-        radial-gradient(ellipse 65% 40% at 85% 15%, rgba(14, 165, 233, 0.12), transparent 60%),
-        linear-gradient(180deg, var(--bg-1) 0%, var(--bg-0) 100%);
-      color: var(--txt);
-      font-family: "Noto Sans Khmer", system-ui, -apple-system, sans-serif;
-    }
-
-    .shell { max-width: 760px; margin: 0 auto; padding: 14px 12px 104px; }
-
-    .topbar {
-      position: sticky; top: 10px; z-index: 40;
-      display: flex; align-items: center; justify-content: space-between; gap: 10px;
-      padding: 12px 16px; border-radius: 20px;
-      background: rgba(6, 16, 27, 0.86); backdrop-filter: blur(14px);
-      border: 1px solid var(--line-strong); box-shadow: var(--glow); margin-bottom: 14px;
-    }
-
-    .brand-title {
-      margin: 0; font-size: 17px; font-weight: 800; letter-spacing: 0.3px;
-      background: linear-gradient(90deg, #5ff5de, #38bdf8);
-      -webkit-background-clip: text; -webkit-text-fill-color: transparent;
-    }
-
-    .brand-sub { font-size: 12px; color: var(--muted); margin-top: 2px; }
-
-    .workspace { display: grid; grid-template-columns: 54px minmax(0, 1fr); gap: 12px; align-items: start; }
-    .rail { position: sticky; top: 86px; display: flex; flex-direction: column; gap: 8px; }
-
-    .rail-btn {
-      width: 54px; height: 50px; border-radius: 16px; border: 1px solid var(--line);
-      background: var(--panel); color: var(--txt); font-weight: 800; font-size: 15px; cursor: pointer;
-    }
-
-    .rail-btn.active {
-      background: linear-gradient(135deg, var(--cyan), var(--teal));
-      color: #03191c; border-color: transparent; box-shadow: 0 0 18px rgba(45, 226, 198, 0.42);
-    }
-
-    .cards { display: flex; flex-direction: column; gap: 14px; }
-    .card { background: var(--panel); border: 1px solid var(--line); border-radius: 22px; padding: 16px; box-shadow: var(--glow); }
-    .card-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 12px; }
-    .card-title { margin: 0; font-size: 15px; font-weight: 800; color: var(--cyan); }
-
-    .pill {
-      font-size: 11px; padding: 4px 10px; border-radius: 999px;
-      background: rgba(45, 226, 198, 0.12); border: 1px solid rgba(45, 226, 198, 0.3);
-      color: #99f6e4; white-space: nowrap;
-    }
-
+    html, body { margin: 0; padding: 0; background: var(--bg); color: var(--text); font-family: "Noto Sans Khmer", system-ui, sans-serif; }
+    .app { max-width: 760px; margin: 0 auto; padding: 12px 12px 96px; }
+    .topbar { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 12px 14px; border-radius: 16px; background: var(--card); border: 1px solid var(--border); position: sticky; top: 8px; z-index: 30; }
+    .title { margin: 0; font-size: 16px; font-weight: 800; color: var(--neon); }
+    .sub { font-size: 12px; color: var(--muted); }
+    .grid { display: grid; grid-template-columns: 44px 1fr; gap: 10px; margin-top: 12px; }
+    .steps { display: flex; flex-direction: column; gap: 6px; position: sticky; top: 76px; }
+    .step-btn { width: 44px; height: 42px; border-radius: 12px; border: 1px solid var(--border); background: var(--card); color: var(--text); font-weight: 700; cursor: pointer; }
+    .step-btn.active { background: var(--neon); color: #05201d; }
+    .card { background: var(--card); border: 1px solid var(--border); border-radius: 18px; padding: 14px; margin-bottom: 12px; }
+    .card h2 { margin: 0 0 10px; font-size: 14px; color: var(--neon); }
     .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
-
-    .btn, button {
-      border: 0; border-radius: 14px; padding: 11px 15px; font-family: inherit;
-      font-size: 13.5px; font-weight: 700; cursor: pointer; color: #03191c;
-      background: linear-gradient(135deg, var(--cyan), #38bdf8);
-      text-decoration: none; display: inline-flex; align-items: center; justify-content: center; gap: 6px;
-    }
-
-    button.ghost { background: var(--panel-2); color: var(--txt); border: 1px solid var(--line); }
-    button.danger { background: linear-gradient(135deg, #dc2626, #991b1b); color: #fff; }
+    button, .btn { border: 0; border-radius: 12px; padding: 10px 14px; font-family: inherit; font-size: 13px; font-weight: 700; cursor: pointer; background: var(--neon); color: #05201d; text-decoration: none; display: inline-flex; align-items: center; gap: 6px; }
+    button.ghost { background: var(--card-2); color: var(--text); border: 1px solid var(--border); }
+    button.danger { background: var(--danger); color: #fff; }
     button:disabled { opacity: 0.45; cursor: not-allowed; }
-
-    input[type="file"] {
-      flex: 1 1 200px; color: var(--muted); font-size: 13px; padding: 8px;
-      border-radius: 14px; border: 1px dashed var(--line-strong); background: rgba(4, 12, 20, 0.7);
-    }
-
-    select, textarea {
-      width: 100%; border-radius: 14px; border: 1px solid var(--line);
-      background: rgba(4, 12, 20, 0.85); color: var(--txt); padding: 11px 13px;
-      font-family: inherit; font-size: 13.5px; outline: none;
-    }
-
-    textarea { min-height: 155px; resize: vertical; line-height: 1.55; }
-
-    .check {
-      display: inline-flex; align-items: center; gap: 6px; font-size: 13px;
-      padding: 8px 11px; border-radius: 12px; background: rgba(4, 12, 20, 0.55); border: 1px solid var(--line);
-    }
-
-    .stage-frame {
-      position: relative; width: 100%; max-width: 330px; aspect-ratio: 9 / 16;
-      margin: 6px auto 12px; border-radius: 20px; overflow: hidden; background: #000;
-      border: 1.5px solid var(--line-strong); touch-action: none;
-    }
-
+    input[type="file"] { flex: 1 1 180px; color: var(--muted); font-size: 12px; }
+    select, input[type="number"], input[type="range"], textarea { width: 100%; border-radius: 12px; border: 1px solid var(--border); background: var(--bg); color: var(--text); padding: 10px 12px; font-family: inherit; font-size: 13px; }
+    textarea { min-height: 150px; resize: vertical; }
+    .stage-wrap { position: relative; width: 100%; aspect-ratio: 9 / 16; border-radius: 16px; overflow: hidden; background: #000; border: 1px solid var(--border); touch-action: none; }
     video { width: 100%; height: 100%; object-fit: cover; display: block; }
-
-    .blur-box {
-      position: absolute; border: 2px solid var(--cyan); background: rgba(45, 226, 198, 0.22);
-      backdrop-filter: blur(5px); border-radius: 10px; cursor: move; touch-action: none;
-    }
-
-    .meter {
-      width: 100%; height: 16px; border-radius: 999px; overflow: hidden;
-      background: rgba(15, 23, 42, 0.95); border: 1px solid var(--line); margin: 6px 0 8px;
-    }
-
-    .meter-fill {
-      height: 100%; width: 0%;
-      background: linear-gradient(90deg, var(--emerald), var(--cyan), #38bdf8);
-      transition: width 0.35s ease;
-    }
-
-    .status { font-size: 13px; color: var(--muted); margin-top: 8px; line-height: 1.55; white-space: pre-wrap; }
-    .status.ok { color: #4ade80; }
-    .status.err { color: #f87171; }
-
-    .dock {
-      position: fixed; left: 50%; bottom: 14px; transform: translateX(-50%); z-index: 50;
-      width: calc(100% - 24px); max-width: 680px; display: grid; grid-template-columns: repeat(4, 1fr);
-      gap: 6px; padding: 7px; border-radius: 999px;
-      background: rgba(6, 16, 27, 0.92); backdrop-filter: blur(16px); border: 1px solid var(--line-strong);
-    }
-
-    .dock button { background: transparent; color: var(--txt); padding: 9px 10px; border-radius: 999px; font-size: 12.5px; }
-    .dock button.active { background: linear-gradient(135deg, var(--cyan), #38bdf8); color: #03191c; }
+    .blur-box { position: absolute; border: 2px solid var(--neon); background: rgba(45, 226, 198, 0.22); border-radius: 8px; cursor: move; touch-action: none; }
+    .resize-handle { position: absolute; right: -6px; bottom: -6px; width: 22px; height: 22px; border-radius: 50%; background: var(--neon); border: 2px solid #070d14; cursor: nwse-resize; touch-action: none; }
+    .progress-wrap { width: 100%; height: 16px; border-radius: 999px; overflow: hidden; background: #162230; border: 1px solid var(--border); margin: 8px 0; }
+    .progress-bar { height: 100%; width: 0%; background: linear-gradient(90deg, #22c55e, var(--neon)); transition: width 0.3s; }
+    .msg { font-size: 12.5px; color: var(--muted); margin-top: 6px; white-space: pre-wrap; }
+    .msg.ok { color: #4ade80; }
+    .msg.err { color: #f87171; }
+    .chunk-list { display: flex; flex-direction: column; gap: 6px; margin-top: 10px; }
+    .chunk-item { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 8px 10px; border-radius: 12px; background: var(--card-2); border: 1px solid var(--border); font-size: 12.5px; }
+    .bottom-nav { position: fixed; left: 0; right: 0; bottom: 0; background: rgba(7, 13, 20, 0.96); border-top: 1px solid var(--border); display: grid; grid-template-columns: repeat(4, 1fr); padding: 6px; gap: 6px; z-index: 40; }
+    .bottom-nav button { background: var(--card); color: var(--text); border: 1px solid var(--border); justify-content: center; }
+    .bottom-nav button.active { background: var(--neon); color: #05201d; }
   </style>
 </head>
 <body>
-  <div class="shell">
+  <div class="app">
     <header class="topbar">
-      <div>
-        <h1 class="brand-title">BONGSAO 9:16 PRO V4.2</h1>
-        <div class="brand-sub" id="serverStatus">មិនទាន់ពិនិត្យ Server</div>
-      </div>
+      <div><h1 class="title">BONGSAO 9:16 PRO V4.2</h1><div class="sub" id="serverStatus">មិនទាន់ពិនិត្យ Server</div></div>
       <button class="ghost" id="btnHealth" type="button">🔌 ពិនិត្យ Server</button>
     </header>
-
-    <div class="workspace">
-      <aside class="rail" id="stepRail">
-        <button class="rail-btn active" data-step="1" type="button">1</button>
-        <button class="rail-btn" data-step="2" type="button">2</button>
-        <button class="rail-btn" data-step="3" type="button">3</button>
-        <button class="rail-btn" data-step="4" type="button">4</button>
-        <button class="rail-btn" data-step="5" type="button">5</button>
-        <button class="rail-btn" data-step="6" type="button">6</button>
-        <button class="rail-btn" data-step="7" type="button">7</button>
+    <div class="grid">
+      <aside class="steps" id="stepRail">
+        <button class="step-btn active" data-step="1" type="button">1</button><button class="step-btn" data-step="2" type="button">2</button>
+        <button class="step-btn" data-step="3" type="button">3</button><button class="step-btn" data-step="4" type="button">4</button>
+        <button class="step-btn" data-step="5" type="button">5</button><button class="step-btn" data-step="6" type="button">6</button>
+        <button class="step-btn" data-step="7" type="button">7</button>
       </aside>
-
-      <main class="cards">
+      <main>
         <section class="card" id="sec-1">
-          <div class="card-head"><h2 class="card-title">① Upload វីដេអូ</h2><span class="pill">9:16 Studio</span></div>
-          <div class="row">
-            <input type="file" id="videoInput" accept="video/*" />
-            <button id="btnUpload" type="button">⬆ Upload</button>
+          <h2>① Upload វីដេអូ (គាំទ្រវែង ១–២ ម៉ោង ជាកង់ៗ)</h2>
+          <div class="row"><input type="file" id="videoInput" accept="video/*" /><button id="btnUpload" type="button">⬆ Upload</button></div>
+          <div class="row" style="margin-top:8px;">
+            <span class="sub">ប្រវែងកង់ (វិនាទី):</span>
+            <input type="number" id="chunkSec" value="300" min="30" max="1800" style="width:110px;" />
+            <button class="ghost" id="btnBuildChunks" type="button">✂ បែងចែកជាកង់ៗ</button>
+            <label><input type="checkbox" id="autoDownloadMp4" checked /> ទាញយក MP4 អូតូក្នុងទូរស័ព្ទ</label>
           </div>
-          <div class="status" id="uploadInfo">ជ្រើសរើសវីដេអូ (ណែនាំ 15–60s សម្រាប់ Render លឿន)</div>
+          <div class="msg" id="uploadInfo">ជ្រើសរើសវីដេអូ (វីដេអូវែង 1–2 ម៉ោង នឹងបំបែកជាកង់ៗ ដើម្បីបកប្រែ និង Render បន្តបន្ទាប់)</div>
+          <div class="chunk-list" id="chunkList"></div>
         </section>
-
         <section class="card" id="sec-2">
-          <div class="card-head"><h2 class="card-title">② ប្រអប់ Blur បិទអក្សរចិន (អូសលើវីដេអូបាន)</h2><span class="pill" id="blurBadge">ម៉ត់ 26</span></div>
-          <div class="stage-frame" id="stageWrap">
+          <h2>② ប្រអប់ Blur បិទអក្សរចិន (អូស និងបង្រួម/ពង្រីកបាន)</h2>
+          <div class="stage-wrap" id="stageWrap">
             <video id="videoPreview" controls playsinline></video>
-            <div class="blur-box" id="blurBox"></div>
+            <div class="blur-box" id="blurBox"><div class="resize-handle" id="blurResize"></div></div>
           </div>
-          <div class="row">
-            <label class="check"><input type="checkbox" id="blurEnabled" checked /> បើក Blur</label>
+          <div class="row" style="margin-top:8px;">
+            <label><input type="checkbox" id="blurEnabled" checked /> បើក Blur</label>
             <button class="ghost" id="btnAutoFit" type="button">🎯 Auto-Fit ខាងក្រោម</button>
-            <select id="resolutionSelect" style="width:auto; min-width:165px;">
-              <option value="720p" selected>720×1280 (លឿន)</option>
-              <option value="1080p">1080×1920 (ធ្ងន់)</option>
-            </select>
+            <button class="ghost" id="btnBlurMode" type="button">Mode: Auto</button>
+            <select id="resolutionSelect" style="width:auto;"><option value="720p" selected>720×1280 (លឿន)</option><option value="1080p">1080×1920 (ធ្ងន់)</option></select>
           </div>
-          <div class="status" id="blurInfo">បានកំណត់ Blur បិទជិតអក្សរចិន (ម៉ត់ 26)</div>
+          <div class="row" style="margin-top:8px;"><span class="sub">កម្រិតព្រិលម៉ត់: <strong id="blurAmtLabel">26</strong></span><input type="range" id="blurAmount" min="0" max="30" value="26" /></div>
+          <div class="msg" id="blurInfo">បានកំណត់ Blur បិទជិតអក្សរចិន (ម៉ត់ 26)</div>
         </section>
-
         <section class="card" id="sec-3">
-          <div class="card-head"><h2 class="card-title">③–⑤ សំឡេង &amp; បកប្រែ SRT ខ្មែរ</h2><span class="pill">Gemini Multi-Key</span></div>
-          <div class="row" style="margin-bottom:10px;">
-            <button id="btnTranscribe" type="button">🎙 Auto SRT (Khmer)</button>
-            <button class="ghost" id="btnTranslate" type="button">🌐 បកប្រែ SRT</button>
-            <label class="check"><input type="checkbox" id="originalAudio" checked /> រក្សាសំឡេងដើម</label>
+          <h2>③–⑤ សំឡេង &amp; បកប្រែ SRT ខ្មែរ 100%</h2>
+          <div class="row" style="margin-bottom:8px;">
+            <button id="btnTranscribe" type="button">🎙 Auto SRT (Khmer 100%)</button>
+            <button class="ghost" id="btnTranslate" type="button">🌐 បកប្រែ SRT ខ្មែរ</button>
+            <label><input type="checkbox" id="originalAudio" checked /> រក្សាសំឡេងដើម</label>
           </div>
           <textarea id="srtText" placeholder="1&#10;00:00:00,000 --> 00:00:03,000&#10;សួស្តី"></textarea>
         </section>
-
         <section class="card" id="sec-6">
-          <div class="card-head"><h2 class="card-title">⑥ ទាញយក និងដំឡើង APK (Android)</h2><span class="pill">Release</span></div>
-          <div class="row">
-            <a class="btn" id="apkDownloadLink" href="/api/download/apk" target="_blank" rel="noopener">🤖 ទាញយក APK</a>
-            <button class="ghost" id="btnCheckApk" type="button">ពិនិត្យ APK</button>
-          </div>
-          <div class="status" id="apkStatus">មិនទាន់ពិនិត្យ File APK</div>
+          <h2>⑥ ទាញយក និងកំណត់ File APK (Android)</h2>
+          <div class="row"><a class="btn" id="apkDownloadLink" href="/api/download/apk" target="_blank" rel="noopener">🤖 ទាញយក APK</a><button class="ghost" id="btnCheckApk" type="button">ពិនិត្យ APK</button></div>
+          <div class="msg" id="apkStatus">ទីតាំង: public/releases/bongsao-9-16-pro-v4.apk ឬ Env: APK_RELEASE_URL</div>
         </section>
-
         <section class="card" id="sec-7">
-          <div class="card-head"><h2 class="card-title">⑦ បម្លែង និងទាញយក MP4</h2><span class="pill" id="progressText">0%</span></div>
-          <div class="meter"><div class="meter-fill" id="progressFill"></div></div>
-          <div class="status" id="renderMsg">ត្រៀមរួចរាល់</div>
-          <div class="row" style="margin-top:12px;">
+          <h2>⑦ បម្លែង និងទាញយក MP4 (ជាបន្តបន្ទាប់គ្នា)</h2>
+          <div class="progress-wrap"><div class="progress-bar" id="progressFill"></div></div>
+          <div class="msg" id="renderMsg">0% — ត្រៀមរួចរាល់</div>
+          <div class="row" style="margin-top:8px;">
             <button id="btnStartRender" type="button">▶ ចាប់ផ្ដើមបម្លែង MP4</button>
+            <button class="ghost" id="btnRunQueue" type="button">⏩ បកប្រែ &amp; Render គ្រប់កង់</button>
             <button class="danger" id="btnCancelRender" type="button" disabled>■ បញ្ឈប់</button>
             <a class="btn" id="mp4DownloadLink" href="#" download="BONGSAO-9-16-PRO.mp4" style="display:none;">⬇ ទាញយក MP4</a>
           </div>
@@ -230,8 +118,7 @@
       </main>
     </div>
   </div>
-
-  <nav class="dock">
+  <nav class="bottom-nav">
     <button class="active" data-dock="sec-1" type="button">🏠 ដើម</button>
     <button data-dock="sec-2" type="button">✨ Dubbed</button>
     <button data-dock="sec-3" type="button">💬 SRT</button>
@@ -239,104 +126,122 @@
   </nav>
   <script>
     const baseUrl = () => window.location.origin;
-
     const state = {
-      fileId: null,
-      pollingCancelled: false,
+      fileId: null, duration: 0, chunks: [], pollingCancelled: false, blurMode: "auto",
       blur: { x: 0.05, y: 0.75, width: 0.9, height: 0.19, enabled: true, amount: 26 }
     };
-
     const $ = id => document.getElementById(id);
 
     function setProgress(pct, msg, isErr = false) {
-      const clamped = Math.max(0, Math.min(100, Number(pct) || 0));
-      $("progressFill").style.width = clamped + "%";
-      $("progressText").textContent = clamped + "%";
-      $("renderMsg").textContent = msg || "";
-      $("renderMsg").className = "status " + (isErr ? "err" : "");
+      const c = Math.max(0, Math.min(100, Number(pct) || 0));
+      $("progressFill").style.width = c + "%";
+      $("renderMsg").textContent = `${c}% — ${msg || ""}`;
+      $("renderMsg").className = "msg " + (isErr ? "err" : "");
     }
+
+    function triggerAutoDownload(url, filename) {
+      const a = document.createElement("a");
+      a.href = url; a.download = filename; document.body.appendChild(a); a.click(); a.remove();
+    }
+
+    function renderChunkList() {
+      const wrap = $("chunkList");
+      wrap.innerHTML = "";
+      state.chunks.forEach((ch, idx) => {
+        const div = document.createElement("div");
+        div.className = "chunk-item";
+        div.innerHTML = `<span>កង់ #${idx + 1} (${Math.round(ch.start)}s–${Math.round(ch.end)}s)</span><strong>${ch.status} (${ch.pct}%)</strong>`;
+        wrap.appendChild(div);
+      });
+    }
+
+    $("videoPreview").addEventListener("loadedmetadata", () => {
+      state.duration = Number($("videoPreview").duration) || 0;
+      if (state.duration > 0) buildChunks();
+    });
+
+    function buildChunks() {
+      const step = Math.max(30, Number($("chunkSec").value) || 300);
+      const total = state.duration > 0 ? state.duration : step;
+      state.chunks = [];
+      for (let s = 0; s < total; s += step) {
+        state.chunks.push({ index: state.chunks.length + 1, start: s, end: Math.min(total, s + step), pct: 0, status: "រង់ចាំ", srt: "" });
+      }
+      renderChunkList();
+    }
+    $("btnBuildChunks").addEventListener("click", buildChunks);
 
     function syncBlurBox() {
       const box = $("blurBox");
       box.style.display = state.blur.enabled ? "block" : "none";
-      box.style.left = (state.blur.x * 100) + "%";
-      box.style.top = (state.blur.y * 100) + "%";
-      box.style.width = (state.blur.width * 100) + "%";
-      box.style.height = (state.blur.height * 100) + "%";
-      $("blurBadge").textContent = `ម៉ត់ ${state.blur.amount}`;
-      $("blurInfo").textContent = `បានកំណត់ Blur បិទជិតអក្សរចិន (ម៉ត់ ${state.blur.amount})`;
+      box.style.left = (state.blur.x * 100) + "%"; box.style.top = (state.blur.y * 100) + "%";
+      box.style.width = (state.blur.width * 100) + "%"; box.style.height = (state.blur.height * 100) + "%";
+      $("blurAmount").value = state.blur.amount; $("blurAmtLabel").textContent = state.blur.amount;
+      $("blurInfo").textContent = `Blur (${state.blurMode.toUpperCase()}): x=${state.blur.x.toFixed(2)}, y=${state.blur.y.toFixed(2)}, w=${state.blur.width.toFixed(2)}, h=${state.blur.height.toFixed(2)} (ម៉ត់ ${state.blur.amount})`;
     }
     syncBlurBox();
 
     (() => {
-      const box = $("blurBox");
-      const wrap = $("stageWrap");
-      let dragging = false, startX = 0, startY = 0, origX = 0, origY = 0;
-
+      const box = $("blurBox"), handle = $("blurResize"), wrap = $("stageWrap");
+      let mode = null, sx = 0, sy = 0, ox = 0, oy = 0, ow = 0, oh = 0;
       box.addEventListener("pointerdown", e => {
-        dragging = true;
-        box.setPointerCapture(e.pointerId);
-        startX = e.clientX; startY = e.clientY;
-        origX = state.blur.x; origY = state.blur.y;
+        mode = e.target === handle ? "resize" : "drag";
+        (e.target === handle ? handle : box).setPointerCapture(e.pointerId);
+        state.blurMode = "manual"; $("btnBlurMode").textContent = "Mode: Manual";
+        sx = e.clientX; sy = e.clientY; ox = state.blur.x; oy = state.blur.y; ow = state.blur.width; oh = state.blur.height;
+        e.stopPropagation();
       });
-      box.addEventListener("pointermove", e => {
-        if (!dragging) return;
-        const rect = wrap.getBoundingClientRect();
-        state.blur.x = Math.max(0, Math.min(1 - state.blur.width, origX + (e.clientX - startX) / rect.width));
-        state.blur.y = Math.max(0, Math.min(1 - state.blur.height, origY + (e.clientY - startY) / rect.height));
+      window.addEventListener("pointermove", e => {
+        if (!mode) return;
+        const r = wrap.getBoundingClientRect(), dx = (e.clientX - sx) / r.width, dy = (e.clientY - sy) / r.height;
+        if (mode === "drag") {
+          state.blur.x = Math.max(0, Math.min(1 - state.blur.width, ox + dx));
+          state.blur.y = Math.max(0, Math.min(1 - state.blur.height, oy + dy));
+        } else {
+          state.blur.width = Math.max(0.12, Math.min(1 - state.blur.x, ow + dx));
+          state.blur.height = Math.max(0.06, Math.min(1 - state.blur.y, oh + dy));
+        }
         syncBlurBox();
       });
-      box.addEventListener("pointerup", () => { dragging = false; });
+      window.addEventListener("pointerup", () => { mode = null; });
     })();
 
     $("blurEnabled").addEventListener("change", e => { state.blur.enabled = e.target.checked; syncBlurBox(); });
+    $("blurAmount").addEventListener("input", e => { state.blur.amount = Number(e.target.value); syncBlurBox(); });
+    $("btnBlurMode").addEventListener("click", () => {
+      state.blurMode = state.blurMode === "auto" ? "manual" : "auto";
+      $("btnBlurMode").textContent = "Mode: " + (state.blurMode === "auto" ? "Auto" : "Manual");
+      if (state.blurMode === "auto") $("btnAutoFit").click();
+    });
     $("btnAutoFit").addEventListener("click", () => {
-      state.blur = { x: 0.05, y: 0.75, width: 0.9, height: 0.19, enabled: true, amount: 26 };
-      $("blurEnabled").checked = true;
-      syncBlurBox();
+      state.blur = { ...state.blur, x: 0.05, y: 0.75, width: 0.9, height: 0.19, enabled: true };
+      $("blurEnabled").checked = true; syncBlurBox();
     });
 
-    document.querySelectorAll(".rail-btn").forEach(btn => {
-      btn.addEventListener("click", () => {
-        document.querySelectorAll(".rail-btn").forEach(b => b.classList.remove("active"));
-        btn.classList.add("active");
-        ($("sec-" + btn.dataset.step) || $("sec-3")).scrollIntoView({ behavior: "smooth", block: "start" });
-      });
-    });
-
-    document.querySelectorAll(".dock button").forEach(btn => {
-      btn.addEventListener("click", () => {
-        document.querySelectorAll(".dock button").forEach(b => b.classList.remove("active"));
-        btn.classList.add("active");
-        $(btn.dataset.dock)?.scrollIntoView({ behavior: "smooth", block: "start" });
-      });
-    });
+    document.querySelectorAll(".step-btn").forEach(b => b.addEventListener("click", () => {
+      document.querySelectorAll(".step-btn").forEach(x => x.classList.remove("active")); b.classList.add("active");
+      ($("sec-" + b.dataset.step) || $("sec-3")).scrollIntoView({ behavior: "smooth", block: "start" });
+    }));
+    document.querySelectorAll(".bottom-nav button").forEach(b => b.addEventListener("click", () => {
+      document.querySelectorAll(".bottom-nav button").forEach(x => x.classList.remove("active")); b.classList.add("active");
+      $(b.dataset.dock)?.scrollIntoView({ behavior: "smooth", block: "start" });
+    }));
 
     $("btnHealth").addEventListener("click", async () => {
       $("serverStatus").textContent = "កំពុងពិនិត្យ...";
       try {
-        const res = await fetch(`${baseUrl()}/api/health`);
-        const data = await res.json();
-        $("serverStatus").textContent = `FFmpeg: ${data.ffmpegReady ? "OK" : "NO"} | Keys: ${data.geminiKeysConfigured}`;
-      } catch (e) {
-        $("serverStatus").textContent = "Server error: " + e.message;
-      }
+        const d = await (await fetch(`${baseUrl()}/api/health`)).json();
+        $("serverStatus").textContent = `FFmpeg: ${d.ffmpegReady ? "OK" : "NO"} | Keys: ${d.geminiKeysConfigured}`;
+      } catch (e) { $("serverStatus").textContent = "Server error: " + e.message; }
     });
 
     $("btnCheckApk").addEventListener("click", async () => {
       try {
-        const res = await fetch(`${baseUrl()}/api/download/apk`, { method: "HEAD" });
-        if (res.ok || res.redirected) {
-          $("apkStatus").textContent = "មាន File APK រួចរាល់សម្រាប់ទាញយក។";
-          $("apkStatus").className = "status ok";
-        } else {
-          $("apkStatus").textContent = "មិនទាន់មាន File APK (404)។ សូមដាក់ file នៅ public/releases/bongsao-9-16-pro-v4.apk ឬកំណត់ APK_RELEASE_URL។";
-          $("apkStatus").className = "status err";
-        }
-      } catch (e) {
-        $("apkStatus").textContent = "ពិនិត្យ APK បរាជ័យ: " + e.message;
-        $("apkStatus").className = "status err";
-      }
+        const r = await fetch(`${baseUrl()}/api/download/apk`, { method: "HEAD" });
+        const ok = r.ok || r.redirected;
+        $("apkStatus").textContent = ok ? "មាន File APK រួចរាល់សម្រាប់ទាញយក។" : "មិនទាន់មាន File APK (404)។ ដាក់ public/releases/bongsao-9-16-pro-v4.apk ឬកំណត់ APK_RELEASE_URL។";
+        $("apkStatus").className = "msg " + (ok ? "ok" : "err");
+      } catch (e) { $("apkStatus").textContent = "ពិនិត្យ APK បរាជ័យ: " + e.message; $("apkStatus").className = "msg err"; }
     });
 
     $("btnUpload").addEventListener("click", async () => {
@@ -344,125 +249,113 @@
       if (!file) return alert("សូមជ្រើសរើសវីដេអូជាមុន");
       $("videoPreview").src = URL.createObjectURL(file);
       $("uploadInfo").textContent = "កំពុង Upload...";
-
-      const fd = new FormData();
-      fd.append("video", file);
-
+      const fd = new FormData(); fd.append("video", file);
       try {
-        const res = await fetch(`${baseUrl()}/api/upload`, { method: "POST", body: fd });
-        const data = await res.json();
-        if (!res.ok || !data.ok) throw new Error(data.error || "Upload បរាជ័យ");
-        state.fileId = data.file.id;
-        $("uploadInfo").textContent = `Upload រួច: ${data.file.name} (${data.file.id.slice(0, 8)}...)`;
-        $("uploadInfo").className = "status ok";
-      } catch (e) {
-        $("uploadInfo").textContent = e.message;
-        $("uploadInfo").className = "status err";
-      }
+        const r = await fetch(`${baseUrl()}/api/upload`, { method: "POST", body: fd });
+        const d = await r.json();
+        if (!r.ok || !d.ok) throw new Error(d.error || "Upload បរាជ័យ");
+        state.fileId = d.file.id;
+        $("uploadInfo").textContent = `Upload រួច: ${d.file.name} (${d.file.id.slice(0, 8)}...)`;
+        $("uploadInfo").className = "msg ok";
+      } catch (e) { $("uploadInfo").textContent = e.message; $("uploadInfo").className = "msg err"; }
     });
+
+    async function transcribeChunk(chunk) {
+      const r = await fetch(`${baseUrl()}/api/transcribe-translate`, {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ fileId: state.fileId, targetLang: "Khmer", strictKhmer: true, startSec: chunk?.start, endSec: chunk?.end })
+      });
+      const d = await r.json();
+      if (!r.ok || !d.ok) throw new Error(d.error || "Transcribe បរាជ័យ");
+      return d.srtText;
+    }
 
     $("btnTranscribe").addEventListener("click", async () => {
       if (!state.fileId) return alert("សូម Upload វីដេអូជាមុន");
-      $("btnTranscribe").disabled = true;
-      setProgress(15, "កំពុងបង្កើត SRT ខ្មែរពីសំឡេង...");
+      $("btnTranscribe").disabled = true; setProgress(15, "កំពុងបង្កើត SRT ខ្មែរ 100%...");
       try {
-        const res = await fetch(`${baseUrl()}/api/transcribe-translate`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ fileId: state.fileId, targetLang: "Khmer" })
-        });
-        const data = await res.json();
-        if (!res.ok || !data.ok) throw new Error(data.error || "Transcribe បរាជ័យ");
-        $("srtText").value = data.srtText;
-        setProgress(35, "បាន SRT ខ្មែររួចរាល់");
-      } catch (e) {
-        setProgress(0, e.message, true);
-      } finally {
-        $("btnTranscribe").disabled = false;
-      }
+        $("srtText").value = await transcribeChunk(state.chunks[0] || null);
+        setProgress(35, "បាន SRT ខ្មែរ 100% រួចរាល់");
+      } catch (e) { setProgress(0, e.message, true); } finally { $("btnTranscribe").disabled = false; }
     });
 
     $("btnTranslate").addEventListener("click", async () => {
       const srtText = $("srtText").value.trim();
       if (!srtText) return alert("សូមបញ្ចូល SRT ជាមុន");
-      $("btnTranslate").disabled = true;
-      setProgress(20, "កំពុងបកប្រែ SRT ទៅជាភាសាខ្មែរ...");
+      $("btnTranslate").disabled = true; setProgress(20, "កំពុងបកប្រែ SRT ទៅជាភាសាខ្មែរ 100%...");
       try {
-        const res = await fetch(`${baseUrl()}/api/translate-srt`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ srtText, targetLang: "Khmer" })
+        const r = await fetch(`${baseUrl()}/api/translate-srt`, {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ srtText, targetLang: "Khmer", strictKhmer: true })
         });
-        const data = await res.json();
-        if (!res.ok || !data.ok) throw new Error(data.error || "បកប្រែបរាជ័យ");
-        $("srtText").value = data.srtText;
-        setProgress(35, "បកប្រែ SRT រួចរាល់");
-      } catch (e) {
-        setProgress(0, e.message, true);
-      } finally {
-        $("btnTranslate").disabled = false;
-      }
+        const d = await r.json();
+        if (!r.ok || !d.ok) throw new Error(d.error || "បកប្រែបរាជ័យ");
+        $("srtText").value = d.srtText; setProgress(35, "បកប្រែ SRT ខ្មែរ 100% រួចរាល់");
+      } catch (e) { setProgress(0, e.message, true); } finally { $("btnTranslate").disabled = false; }
     });
 
-    async function startPortraitRenderWithPolling(payload, onTick) {
-      const startRes = await fetch(`${baseUrl()}/api/process/portrait`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload)
+    async function renderSingleChunk(payload, onTick) {
+      const sr = await fetch(`${baseUrl()}/api/process/portrait`, {
+        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload)
       });
-      const startData = await startRes.json();
-      if (!startRes.ok || !startData.ok || !startData.jobId) {
-        throw new Error(startData.error || "មិនអាចចាប់ផ្ដើម Render បានទេ");
-      }
-
-      const jobId = startData.jobId;
+      const sd = await sr.json();
+      if (!sr.ok || !sd.ok || !sd.jobId) throw new Error(sd.error || "មិនអាចចាប់ផ្ដើម Render");
       while (!state.pollingCancelled) {
         await new Promise(r => setTimeout(r, 3000));
         if (state.pollingCancelled) throw new Error("បានបញ្ឈប់ការតាមដាន Render");
-        const res = await fetch(`${baseUrl()}/api/job/${encodeURIComponent(jobId)}`);
-        const data = await res.json();
-        if (!res.ok || !data.ok || !data.job) {
-          throw new Error(data.error || "បាត់បង់ស្ថានភាព Job");
-        }
-        if (onTick) onTick(data.job);
-        if (data.job.status === "done") return data.job;
-        if (data.job.status === "error") throw new Error(data.job.error || "FFmpeg Render បរាជ័យ");
+        const r = await fetch(`${baseUrl()}/api/job/${encodeURIComponent(sd.jobId)}`);
+        const d = await r.json();
+        if (!r.ok || !d.ok || !d.job) throw new Error(d.error || "បាត់បង់ស្ថានភាព Job");
+        if (onTick) onTick(d.job);
+        if (d.job.status === "done") return d.job;
+        if (d.job.status === "error") throw new Error(d.job.error || "FFmpeg Render បរាជ័យ");
       }
     }
 
     $("btnStartRender").addEventListener("click", async () => {
       if (!state.fileId) return alert("សូម Upload វីដេអូជាមុន");
-      state.pollingCancelled = false;
-      $("btnStartRender").disabled = true;
-      $("btnCancelRender").disabled = false;
-      $("mp4DownloadLink").style.display = "none";
+      state.pollingCancelled = false; $("btnStartRender").disabled = true; $("btnCancelRender").disabled = false; $("mp4DownloadLink").style.display = "none";
       setProgress(10, "កំពុងចាប់ផ្ដើម Job លើ Server...");
-
-      const payload = {
-        fileId: state.fileId,
-        blur: state.blur,
-        blurAmount: state.blur.amount,
-        srtText: $("srtText").value,
-        originalAudio: $("originalAudio").checked,
-        resolution: $("resolutionSelect").value
-      };
-
       try {
-        const job = await startPortraitRenderWithPolling(payload, tick => setProgress(tick.progress, tick.message));
+        const job = await renderSingleChunk({
+          fileId: state.fileId, blur: state.blur, blurAmount: state.blur.amount,
+          srtText: $("srtText").value, originalAudio: $("originalAudio").checked, resolution: $("resolutionSelect").value
+        }, t => setProgress(t.progress, t.message));
+        const url = `${baseUrl()}${job.downloadUrl}`;
         setProgress(100, "បម្លែង MP4 រួចរាល់!");
-        $("mp4DownloadLink").href = `${baseUrl()}${job.downloadUrl}`;
-        $("mp4DownloadLink").style.display = "inline-flex";
-      } catch (e) {
-        setProgress(0, e.message, true);
-      } finally {
-        $("btnStartRender").disabled = false;
-        $("btnCancelRender").disabled = true;
-      }
+        $("mp4DownloadLink").href = url; $("mp4DownloadLink").style.display = "inline-flex";
+        if ($("autoDownloadMp4").checked) triggerAutoDownload(url, "BONGSAO-9-16-PRO.mp4");
+      } catch (e) { setProgress(0, e.message, true); } finally { $("btnStartRender").disabled = false; $("btnCancelRender").disabled = true; }
+    });
+
+    $("btnRunQueue").addEventListener("click", async () => {
+      if (!state.fileId) return alert("សូម Upload វីដេអូជាមុន");
+      if (!state.chunks.length) buildChunks();
+      state.pollingCancelled = false; $("btnRunQueue").disabled = true; $("btnCancelRender").disabled = false;
+      try {
+        for (let i = 0; i < state.chunks.length; i++) {
+          if (state.pollingCancelled) break;
+          const ch = state.chunks[i];
+          ch.status = "កំពុងបកប្រែ SRT"; ch.pct = 15; renderChunkList();
+          const srt = await transcribeChunk(ch);
+          ch.srt = srt; $("srtText").value = srt;
+          ch.status = "កំពុង Render"; ch.pct = 35; renderChunkList();
+          const job = await renderSingleChunk({
+            fileId: state.fileId, startSec: ch.start, endSec: ch.end,
+            blur: state.blur, blurAmount: state.blur.amount,
+            srtText: srt, originalAudio: $("originalAudio").checked, resolution: $("resolutionSelect").value
+          }, t => { ch.pct = Number(t.progress) || ch.pct; renderChunkList(); });
+          ch.status = "រួចរាល់"; ch.pct = 100; renderChunkList();
+          const overall = Math.round(((i + 1) / state.chunks.length) * 100);
+          setProgress(overall, `កង់ #${i + 1}/${state.chunks.length} រួចរាល់`);
+          const url = `${baseUrl()}${job.downloadUrl}`;
+          if ($("autoDownloadMp4").checked) triggerAutoDownload(url, `BONGSAO-part-${i + 1}.mp4`);
+        }
+      } catch (e) { setProgress(0, e.message, true); } finally { $("btnRunQueue").disabled = false; $("btnCancelRender").disabled = true; }
     });
 
     $("btnCancelRender").addEventListener("click", () => {
-      state.pollingCancelled = true;
-      $("btnCancelRender").disabled = true;
+      state.pollingCancelled = true; $("btnCancelRender").disabled = true;
       setProgress(0, "បានបញ្ឈប់ការរង់ចាំ (Job នៅលើ Server អាចបន្តរហូតចប់)", true);
     });
   </script>
