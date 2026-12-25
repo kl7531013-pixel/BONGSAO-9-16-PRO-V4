@@ -1,26 +1,452 @@
-async function startPortraitRenderWithPolling(payload, onTick) {
-  const startRes = await fetch(`${baseUrl()}/api/process/portrait`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(payload)
-  });
-  const startData = await startRes.json();
-  if (!startRes.ok || !startData.ok || !startData.jobId) {
-    throw new Error(startData.error || "មិនអាចចាប់ផ្ដើម Render បានទេ");
-  }
+<!DOCTYPE html>
+<html lang="km">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>BONGSAO 9:16 PRO V4.2</title>
+  <style>
+    :root {
+      --bg: #070d14;
+      --card: #0e1924;
+      --card-2: #122130;
+      --border: rgba(45, 226, 198, 0.25);
+      --neon: #2de2c6;
+      --neon-2: #14b8a6;
+      --danger: #b91c1c;
+      --text: #e6f4f1;
+      --muted: #8ea9b5;
+    }
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+    body {
+      margin: 0;
+      background: radial-gradient(circle at top, #0e2233 0%, var(--bg) 60%);
+      color: var(--text);
+      font-family: "Noto Sans Khmer", system-ui, -apple-system, sans-serif;
+      padding: 14px 14px 96px;
+    }
+    .app { max-width: 720px; margin: 0 auto; }
+    .header {
+      display: flex; align-items: center; justify-content: space-between; gap: 10px;
+      background: var(--card); border: 1px solid var(--border); border-radius: 16px;
+      padding: 14px 16px; margin-bottom: 12px;
+    }
+    .title { font-size: 18px; font-weight: 700; color: var(--neon); margin: 0; }
+    .sub { font-size: 12px; color: var(--muted); margin-top: 2px; }
+    .layout { display: grid; grid-template-columns: 52px 1fr; gap: 10px; }
+    .step-rail { display: flex; flex-direction: column; gap: 8px; }
+    .step-btn {
+      width: 52px; height: 52px; border-radius: 14px;
+      border: 1px solid var(--border); background: var(--card);
+      color: var(--text); font-weight: 700; font-size: 16px; cursor: pointer;
+    }
+    .step-btn.active {
+      background: linear-gradient(135deg, var(--neon), var(--neon-2));
+      color: #05201e; border-color: transparent;
+    }
+    .stack { display: flex; flex-direction: column; gap: 12px; }
+    .card {
+      background: var(--card); border: 1px solid var(--border); border-radius: 16px;
+      padding: 14px;
+    }
+    .card h3 { margin: 0 0 10px; font-size: 16px; color: var(--neon); }
+    .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+    button, .btn {
+      border: 0; border-radius: 12px; padding: 11px 14px; font-size: 14px;
+      font-weight: 700; cursor: pointer; color: #05201e;
+      background: linear-gradient(135deg, var(--neon), var(--neon-2));
+      text-decoration: none; display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+    }
+    button.secondary {
+      background: var(--card-2); color: var(--text); border: 1px solid var(--border);
+    }
+    button.danger { background: var(--danger); color: #fff; }
+    button:disabled { opacity: 0.5; cursor: not-allowed; }
+    input[type="text"], select, textarea {
+      width: 100%; border-radius: 12px; border: 1px solid var(--border);
+      background: #08121b; color: var(--text); padding: 10px 12px; font-size: 14px;
+      font-family: inherit;
+    }
+    textarea { min-height: 150px; resize: vertical; }
+    .stage-wrap {
+      position: relative; width: 100%; max-width: 340px; aspect-ratio: 9 / 16;
+      margin: 10px auto; background: #000; border-radius: 14px; overflow: hidden;
+      border: 1px solid var(--border); touch-action: none;
+    }
+    video { width: 100%; height: 100%; object-fit: cover; display: block; }
+    .blur-box {
+      position: absolute; border: 2px solid var(--neon);
+      background: rgba(45, 226, 198, 0.22); border-radius: 8px;
+      cursor: move; touch-action: none;
+    }
+    .bar-wrap {
+      width: 100%; height: 14px; background: #1e293b; border-radius: 999px;
+      overflow: hidden; margin: 10px 0 6px;
+    }
+    .bar-fill {
+      height: 100%; width: 0%; background: linear-gradient(90deg, #16a34a, var(--neon));
+      transition: width 0.3s ease;
+    }
+    .msg { font-size: 13px; color: var(--muted); line-height: 1.5; white-space: pre-wrap; }
+    .ok { color: #4ade80; }
+    .err { color: #f87171; }
+    .dock {
+      position: fixed; left: 50%; bottom: 12px; transform: translateX(-50%);
+      width: calc(100% - 24px); max-width: 680px;
+      background: rgba(11, 22, 33, 0.94); backdrop-filter: blur(10px);
+      border: 1px solid var(--border); border-radius: 999px;
+      padding: 8px 12px; display: flex; justify-content: space-around; gap: 6px; z-index: 50;
+    }
+    .dock button {
+      background: transparent; color: var(--text); padding: 8px 12px; border-radius: 999px;
+      font-size: 13px;
+    }
+    .dock button.active {
+      background: linear-gradient(135deg, var(--neon), var(--neon-2)); color: #05201e;
+    }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <div class="header">
+      <div>
+        <h1 class="title">BONGSAO 9:16 PRO V4.2</h1>
+        <div class="sub" id="serverStatus">មិនទាន់ពិនិត្យ Server</div>
+      </div>
+      <button class="secondary" id="btnHealth" type="button">🔌 ពិនិត្យ Server</button>
+    </div>
 
-  const jobId = startData.jobId;
-  while (true) {
-    await new Promise(r => setTimeout(r, 3000));
-    const res = await fetch(`${baseUrl()}/api/job/${encodeURIComponent(jobId)}`);
-    const data = await res.json();
-    if (!res.ok || !data.ok || !data.job) {
-      throw new Error(data.error || "បាត់បង់ស្ថានភាព Job");
+    <div class="layout">
+      <div class="step-rail" id="stepRail">
+        <button class="step-btn active" data-step="1">1</button>
+        <button class="step-btn" data-step="2">2</button>
+        <button class="step-btn" data-step="3">3</button>
+        <button class="step-btn" data-step="4">4</button>
+        <button class="step-btn" data-step="5">5</button>
+        <button class="step-btn" data-step="6">6</button>
+        <button class="step-btn" data-step="7">7</button>
+      </div>
+
+      <div class="stack">
+        <!-- Step 1: Upload -->
+        <section class="card" id="sec-1">
+          <h3>① Upload វីដេអូ</h3>
+          <div class="row">
+            <input type="file" id="videoInput" accept="video/*" />
+            <button id="btnUpload" type="button">⬆ Upload</button>
+          </div>
+          <div class="msg" id="uploadInfo">សូមជ្រើសរើសវីដេអូ (ណែនាំខ្លី 15–60s សម្រាប់ Render លឿន)</div>
+        </section>
+
+        <!-- Step 2: Preview & Blur -->
+        <section class="card" id="sec-2">
+          <h3>② ប្រអប់ Blur បិទអក្សរចិន (អូសលើវីដេអូបាន)</h3>
+          <div class="stage-wrap" id="stageWrap">
+            <video id="videoPreview" controls playsinline></video>
+            <div class="blur-box" id="blurBox"></div>
+          </div>
+          <div class="row">
+            <label><input type="checkbox" id="blurEnabled" checked /> បើក Blur</label>
+            <button class="secondary" id="btnAutoFit" type="button">🎯 Auto-Fit ខាងក្រោម</button>
+            <select id="resolutionSelect" style="width:auto;">
+              <option value="720p" selected>720×1280 (លឿន)</option>
+              <option value="1080p">1080×1920 (ធ្ងន់)</option>
+            </select>
+          </div>
+          <div class="msg" id="blurInfo">បានកំណត់ Blur បិទជិតអក្សរចិន (ម៉ត់ 26)</div>
+        </section>
+
+        <!-- Step 3–5: Transcribe & SRT -->
+        <section class="card" id="sec-3">
+          <h3>③–⑤ សំឡេង &amp; បកប្រែ SRT ខ្មែរ</h3>
+          <div class="row" style="margin-bottom:8px;">
+            <button id="btnTranscribe" type="button">🎙 Auto SRT (Khmer)</button>
+            <button class="secondary" id="btnTranslate" type="button">🌐 បកប្រែ SRT</button>
+            <label><input type="checkbox" id="originalAudio" checked /> រក្សាសំឡេងដើម</label>
+          </div>
+          <textarea id="srtText" placeholder="1&#10;00:00:00,000 --> 00:00:03,000&#10;សួស្តី"></textarea>
+        </section>
+
+        <!-- Step 6: APK -->
+        <section class="card" id="sec-6">
+          <h3>⑥ ទាញយក និងដំឡើង APK (Android)</h3>
+          <div class="row" style="margin-bottom:8px;">
+            <a class="btn" id="apkDownloadLink" href="/api/download/apk" target="_blank" rel="noopener">🤖 ទាញយក APK</a>
+            <button class="secondary" id="btnCheckApk" type="button">ពិនិត្យ APK</button>
+          </div>
+          <div class="msg" id="apkStatus">មិនទាន់ពិនិត្យ File APK</div>
+        </section>
+
+        <!-- Step 7: Render & Download MP4 -->
+        <section class="card" id="sec-7">
+          <h3>⑦ បម្លែង និងទាញយក MP4</h3>
+          <div class="bar-wrap"><div class="bar-fill" id="progressFill"></div></div>
+          <div class="msg" id="progressText">0%</div>
+          <div class="msg" id="renderMsg">ត្រៀមរួចរាល់</div>
+          <div class="row" style="margin-top:10px;">
+            <button id="btnStartRender" type="button">▶ ចាប់ផ្ដើមបម្លែង MP4</button>
+            <button class="danger" id="btnCancelRender" type="button" disabled>■ បញ្ឈប់</button>
+            <a class="btn" id="mp4DownloadLink" href="#" download="BONGSAO-9-16-PRO.mp4" style="display:none;">⬇ ទាញយក MP4</a>
+          </div>
+        </section>
+      </div>
+    </div>
+  </div>
+
+  <nav class="dock">
+    <button class="active" data-dock="sec-1" type="button">🏠 ដើម</button>
+    <button data-dock="sec-2" type="button">✨ Dubbed</button>
+    <button data-dock="sec-3" type="button">💬 SRT</button>
+    <button data-dock="sec-6" type="button">🤖 APK</button>
+  </nav>
+
+  <script>
+    const baseUrl = () => window.location.origin;
+
+    const state = {
+      fileId: null,
+      pollingCancelled: false,
+      blur: { x: 0.05, y: 0.75, width: 0.9, height: 0.19, enabled: true, amount: 26 }
+    };
+
+    const $ = id => document.getElementById(id);
+
+    function setProgress(pct, msg, isErr = false) {
+      const clamped = Math.max(0, Math.min(100, Number(pct) || 0));
+      $("progressFill").style.width = clamped + "%";
+      $("progressText").textContent = clamped + "%";
+      $("renderMsg").textContent = msg || "";
+      $("renderMsg").className = "msg " + (isErr ? "err" : "");
     }
-    if (onTick) onTick(data.job);
-    if (data.job.status === "done") return data.job;
-    if (data.job.status === "error") {
-      throw new Error(data.job.error || "FFmpeg Render បរាជ័យ");
+
+    function syncBlurBox() {
+      const box = $("blurBox");
+      box.style.display = state.blur.enabled ? "block" : "none";
+      box.style.left = (state.blur.x * 100) + "%";
+      box.style.top = (state.blur.y * 100) + "%";
+      box.style.width = (state.blur.width * 100) + "%";
+      box.style.height = (state.blur.height * 100) + "%";
+      $("blurInfo").textContent = `បានកំណត់ Blur បិទជិតអក្សរចិន (ម៉ត់ ${state.blur.amount})`;
     }
-  }
-}
+    syncBlurBox();
+
+    // Drag blur box with touch/pointer
+    (() => {
+      const box = $("blurBox");
+      const wrap = $("stageWrap");
+      let dragging = false, startX = 0, startY = 0, origX = 0, origY = 0;
+
+      box.addEventListener("pointerdown", e => {
+        dragging = true;
+        box.setPointerCapture(e.pointerId);
+        startX = e.clientX; startY = e.clientY;
+        origX = state.blur.x; origY = state.blur.y;
+      });
+      box.addEventListener("pointermove", e => {
+        if (!dragging) return;
+        const rect = wrap.getBoundingClientRect();
+        const dx = (e.clientX - startX) / rect.width;
+        const dy = (e.clientY - startY) / rect.height;
+        state.blur.x = Math.max(0, Math.min(1 - state.blur.width, origX + dx));
+        state.blur.y = Math.max(0, Math.min(1 - state.blur.height, origY + dy));
+        syncBlurBox();
+      });
+      box.addEventListener("pointerup", () => { dragging = false; });
+    })();
+
+    $("blurEnabled").addEventListener("change", e => {
+      state.blur.enabled = e.target.checked;
+      syncBlurBox();
+    });
+
+    $("btnAutoFit").addEventListener("click", () => {
+      state.blur = { x: 0.05, y: 0.75, width: 0.9, height: 0.19, enabled: true, amount: 26 };
+      $("blurEnabled").checked = true;
+      syncBlurBox();
+    });
+
+    // Step rail & dock navigation
+    document.querySelectorAll(".step-btn").forEach(btn => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll(".step-btn").forEach(b => b.classList.remove("active"));
+        btn.classList.add("active");
+        const target = $("sec-" + btn.dataset.step) || $("sec-3");
+        target.scrollIntoView({ behavior: "smooth", block: "start" });
+      });
+    });
+
+    document.querySelectorAll(".dock button").forEach(btn => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll(".dock button").forEach(b => b.classList.remove("active"));
+        btn.classList.add("active");
+        $(btn.dataset.dock)?.scrollIntoView({ behavior: "smooth", block: "start" });
+      });
+    });
+
+    // Health check
+    $("btnHealth").addEventListener("click", async () => {
+      $("serverStatus").textContent = "កំពុងពិនិត្យ...";
+      try {
+        const res = await fetch(`${baseUrl()}/api/health`);
+        const data = await res.json();
+        $("serverStatus").textContent =
+          `FFmpeg: ${data.ffmpegReady ? "OK" : "NO"} | Keys: ${data.geminiKeysConfigured}`;
+      } catch (e) {
+        $("serverStatus").textContent = "Server error: " + e.message;
+      }
+    });
+
+    // Check APK
+    $("btnCheckApk").addEventListener("click", async () => {
+      try {
+        const res = await fetch(`${baseUrl()}/api/download/apk`, { method: "HEAD" });
+        if (res.ok || res.redirected) {
+          $("apkStatus").textContent = "មាន File APK រួចរាល់សម្រាប់ទាញយក។";
+          $("apkStatus").className = "msg ok";
+        } else {
+          $("apkStatus").textContent =
+            "មិនទាន់មាន File APK (404)។ សូមដាក់ file នៅ public/releases/bongsao-9-16-pro-v4.apk ឬកំណត់ APK_RELEASE_URL។";
+          $("apkStatus").className = "msg err";
+        }
+      } catch (e) {
+        $("apkStatus").textContent = "ពិនិត្យ APK បរាជ័យ: " + e.message;
+        $("apkStatus").className = "msg err";
+      }
+    });
+
+    // Upload
+    $("btnUpload").addEventListener("click", async () => {
+      const file = $("videoInput").files?.[0];
+      if (!file) return alert("សូមជ្រើសរើសវីដេអូជាមុន");
+      $("videoPreview").src = URL.createObjectURL(file);
+      $("uploadInfo").textContent = "កំពុង Upload...";
+
+      const fd = new FormData();
+      fd.append("video", file);
+
+      try {
+        const res = await fetch(`${baseUrl()}/api/upload`, { method: "POST", body: fd });
+        const data = await res.json();
+        if (!res.ok || !data.ok) throw new Error(data.error || "Upload បរាជ័យ");
+        state.fileId = data.file.id;
+        $("uploadInfo").textContent = `Upload រួច: ${data.file.name} (${data.file.id.slice(0, 8)}...)`;
+        $("uploadInfo").className = "msg ok";
+      } catch (e) {
+        $("uploadInfo").textContent = e.message;
+        $("uploadInfo").className = "msg err";
+      }
+    });
+
+    // Auto transcribe
+    $("btnTranscribe").addEventListener("click", async () => {
+      if (!state.fileId) return alert("សូម Upload វីដេអូជាមុន");
+      $("btnTranscribe").disabled = true;
+      setProgress(15, "កំពុងបង្កើត SRT ខ្មែរពីសំឡេង...");
+      try {
+        const res = await fetch(`${baseUrl()}/api/transcribe-translate`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ fileId: state.fileId, targetLang: "Khmer" })
+        });
+        const data = await res.json();
+        if (!res.ok || !data.ok) throw new Error(data.error || "Transcribe បរាជ័យ");
+        $("srtText").value = data.srtText;
+        setProgress(35, "បាន SRT ខ្មែររួចរាល់");
+      } catch (e) {
+        setProgress(0, e.message, true);
+      } finally {
+        $("btnTranscribe").disabled = false;
+      }
+    });
+
+    // Translate existing SRT
+    $("btnTranslate").addEventListener("click", async () => {
+      const srtText = $("srtText").value.trim();
+      if (!srtText) return alert("សូមបញ្ចូល SRT ជាមុន");
+      $("btnTranslate").disabled = true;
+      setProgress(20, "កំពុងបកប្រែ SRT ទៅជាភាសាខ្មែរ...");
+      try {
+        const res = await fetch(`${baseUrl()}/api/translate-srt`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ srtText, targetLang: "Khmer" })
+        });
+        const data = await res.json();
+        if (!res.ok || !data.ok) throw new Error(data.error || "បកប្រែបរាជ័យ");
+        $("srtText").value = data.srtText;
+        setProgress(35, "បកប្រែ SRT រួចរាល់");
+      } catch (e) {
+        setProgress(0, e.message, true);
+      } finally {
+        $("btnTranslate").disabled = false;
+      }
+    });
+
+    // Background job + polling helper
+    async function startPortraitRenderWithPolling(payload, onTick) {
+      const startRes = await fetch(`${baseUrl()}/api/process/portrait`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload)
+      });
+      const startData = await startRes.json();
+      if (!startRes.ok || !startData.ok || !startData.jobId) {
+        throw new Error(startData.error || "មិនអាចចាប់ផ្ដើម Render បានទេ");
+      }
+
+      const jobId = startData.jobId;
+      while (!state.pollingCancelled) {
+        await new Promise(r => setTimeout(r, 3000));
+        if (state.pollingCancelled) throw new Error("បានបញ្ឈប់ការតាមដាន Render");
+        const res = await fetch(`${baseUrl()}/api/job/${encodeURIComponent(jobId)}`);
+        const data = await res.json();
+        if (!res.ok || !data.ok || !data.job) {
+          throw new Error(data.error || "បាត់បង់ស្ថានភាព Job");
+        }
+        if (onTick) onTick(data.job);
+        if (data.job.status === "done") return data.job;
+        if (data.job.status === "error") {
+          throw new Error(data.job.error || "FFmpeg Render បរាជ័យ");
+        }
+      }
+    }
+
+    $("btnStartRender").addEventListener("click", async () => {
+      if (!state.fileId) return alert("សូម Upload វីដេអូជាមុន");
+      state.pollingCancelled = false;
+      $("btnStartRender").disabled = true;
+      $("btnCancelRender").disabled = false;
+      $("mp4DownloadLink").style.display = "none";
+      setProgress(10, "កំពុងចាប់ផ្ដើម Job លើ Server...");
+
+      const payload = {
+        fileId: state.fileId,
+        blur: state.blur,
+        blurAmount: state.blur.amount,
+        srtText: $("srtText").value,
+        originalAudio: $("originalAudio").checked,
+        resolution: $("resolutionSelect").value
+      };
+
+      try {
+        const job = await startPortraitRenderWithPolling(payload, tick => {
+          setProgress(tick.progress, tick.message);
+        });
+        setProgress(100, "បម្លែង MP4 រួចរាល់!");
+        $("mp4DownloadLink").href = `${baseUrl()}${job.downloadUrl}`;
+        $("mp4DownloadLink").style.display = "inline-flex";
+      } catch (e) {
+        setProgress(0, e.message, true);
+      } finally {
+        $("btnStartRender").disabled = false;
+        $("btnCancelRender").disabled = true;
+      }
+    });
+
+    $("btnCancelRender").addEventListener("click", () => {
+      state.pollingCancelled = true;
+      $("btnCancelRender").disabled = true;
+      setProgress(0, "បានបញ្ឈប់ការរង់ចាំ (Job នៅលើ Server អាចបន្តរហូតចប់)", true);
+    });
+  </script>
+</body>
+</html>
