@@ -3,29 +3,47 @@
 const { spawn } = require("child_process");
 const fs = require("fs");
 const path = require("path");
+const crypto = require("crypto");
 
 const UPLOAD_DIR = path.join(__dirname, "uploads");
 const OUTPUT_DIR = path.join(__dirname, "outputs");
 const TEMP_DIR = path.join(__dirname, "temp");
 
-fs.mkdirSync(UPLOAD_DIR, { recursive: true });
-fs.mkdirSync(OUTPUT_DIR, { recursive: true });
-fs.mkdirSync(TEMP_DIR, { recursive: true });
+for (const dir of [UPLOAD_DIR, OUTPUT_DIR, TEMP_DIR]) {
+  fs.mkdirSync(dir, { recursive: true });
+}
 
-function runFFmpeg(args) {
+function runFFmpeg(args, timeoutMs = 600000) {
   return new Promise((resolve, reject) => {
-    const proc = spawn("ffmpeg", args);
-    let error = "";
+    const proc = spawn("ffmpeg", args, { stdio: ["ignore", "ignore", "pipe"] });
+    let stderr = "";
+    let done = false;
+
+    const timer = setTimeout(() => {
+      if (done) return;
+      done = true;
+      proc.kill("SIGKILL");
+      reject(new Error(`FFmpeg timeout\n${stderr.slice(-2000)}`));
+    }, timeoutMs);
 
     proc.stderr.on("data", data => {
-      error += data.toString();
+      stderr += data.toString();
+      if (stderr.length > 16000) stderr = stderr.slice(-16000);
     });
 
-    proc.on("error", reject);
+    proc.on("error", err => {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      reject(err);
+    });
 
     proc.on("close", code => {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
       if (code === 0) resolve();
-      else reject(new Error(error.slice(-2000)));
+      else reject(new Error(stderr.slice(-2000) || `FFmpeg exited with ${code}`));
     });
   });
 }
@@ -34,30 +52,50 @@ function escapeSubtitlesPath(filePath) {
   return filePath
     .replace(/\\/g, "/")
     .replace(/:/g, "\\:")
-    .replace(/'/g, "\\'");
+    .replace(/'/g, "\\'")
+    .replace(/\[/g, "\\[")
+    .replace(/\]/g, "\\]");
 }
 
 function clamp(num, min, max) {
   return Math.max(min, Math.min(max, num));
 }
 
-function buildBlurFilter(blur = {}) {
-  if (!blur || blur.enabled === false) return "";
+function even(n) {
+  return Math.max(2, Math.floor(n / 2) * 2);
+}
 
-  const xPct = clamp(Number(blur.x ?? 18), 0, 100) / 100;
-  const yPct = clamp(Number(blur.y ?? 88), 0, 100) / 100;
-  const wPct = clamp(Number(blur.width ?? 80), 1, 100) / 100;
-  const hPct = clamp(Number(blur.height ?? 12), 1, 100) / 100;
+function findFontsDir() {
+  const dirs = [
+    "/usr/share/fonts/truetype/noto",
+    "/usr/share/fonts/opentype/noto",
+    "/usr/share/fonts"
+  ];
+  return dirs.find(d => fs.existsSync(d)) || null;
+}
 
-  const boxW = Math.max(16, Math.round(1080 * wPct));
-  const boxH = Math.max(16, Math.round(1920 * hPct));
-  const boxX = clamp(Math.round(1080 * xPct), 0, 1080 - boxW);
-  const boxY = clamp(Math.round(1920 * yPct), 0, 1920 - boxH);
+function buildBlurFilter(inputLabel, outputLabel, blur = {}) {
+  if (!blur || blur.enabled === false) return null;
+
+  const amount = clamp(Number(blur.amount ?? 20), 0, 60);
+  if (amount <= 0) return null;
+
+  const xPct = clamp(Number(blur.x ?? 18), 0, 99) / 100;
+  const yPct = clamp(Number(blur.y ?? 88), 0, 99) / 100;
+  const wPct = clamp(Number(blur.width ?? 80), 2, 100) / 100;
+  const hPct = clamp(Number(blur.height ?? 12), 2, 100) / 100;
+
+  const boxW = even(Math.min(1080, Math.round(1080 * wPct)));
+  const boxH = even(Math.min(1920, Math.round(1920 * hPct)));
+  const boxX = even(clamp(Math.round(1080 * xPct), 0, 1080 - boxW));
+  const boxY = even(clamp(Math.round(1920 * yPct), 0, 1920 - boxH));
+
+  const radius = Math.max(1, Math.round(amount / 2));
 
   return (
-    `split=2[base][fg];` +
-    `[fg]crop=${boxW}:${boxH}:${boxX}:${boxY},boxblur=22:6[blur];` +
-    `[base][blur]overlay=${boxX}:${boxY}[vblur]`
+    `${inputLabel}split=2[${inputLabel.slice(1, -1)}_base][${inputLabel.slice(1, -1)}_fg];` +
+    `[${inputLabel.slice(1, -1)}_fg]crop=${boxW}:${boxH}:${boxX}:${boxY},boxblur=${radius}:2[${inputLabel.slice(1, -1)}_blur];` +
+    `[${inputLabel.slice(1, -1)}_base][${inputLabel.slice(1, -1)}_blur]overlay=${boxX}:${boxY}:shortest=1${outputLabel}`
   );
 }
 
@@ -69,11 +107,11 @@ async function createPortraitVideo(input, output) {
   const args = [
     "-y",
     "-i", input,
-    "-vf",
-    "scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920",
+    "-vf", "scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,setsar=1",
     "-c:v", "libx264",
-    "-preset", "ultrafast",
+    "-preset", "veryfast",
     "-crf", "23",
+    "-pix_fmt", "yuv420p",
     "-c:a", "aac",
     "-b:a", "128k",
     "-movflags", "+faststart",
@@ -103,23 +141,27 @@ async function renderEditedVideo(input, output, options = {}) {
   }
 
   const filters = [
-    "[0:v]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920[v0]"
+    "[0:v]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,setsar=1[v0]"
   ];
   let currentVideo = "[v0]";
 
-  const blurChain = buildBlurFilter(blur);
+  const blurChain = buildBlurFilter(currentVideo, "[vblur]", blur);
   if (blurChain) {
-    filters.push(`${currentVideo}${blurChain}`);
+    filters.push(blurChain);
     currentVideo = "[vblur]";
   }
 
   let srtFile = null;
   if (srtText && srtText.trim()) {
-    srtFile = path.join(TEMP_DIR, `sub-${Date.now()}.srt`);
-    fs.writeFileSync(srtFile, srtText.trim(), "utf8");
+    srtFile = path.join(TEMP_DIR, `sub-${crypto.randomUUID()}.srt`);
+    fs.writeFileSync(srtFile, srtText.replace(/\r\n/g, "\n").trim(), "utf8");
+
     const escaped = escapeSubtitlesPath(srtFile);
+    const fontsDir = findFontsDir();
+    const fontsOpt = fontsDir ? `:fontsdir='${escapeSubtitlesPath(fontsDir)}'` : "";
+
     filters.push(
-      `${currentVideo}subtitles='${escaped}':force_style='FontName=Noto Sans Khmer,FontSize=20,PrimaryColour=&H00FFFFFF,OutlineColour=&H80000000,Outline=2,Alignment=2,MarginV=120'[vsub]`
+      `${currentVideo}subtitles='${escaped}':charenc=UTF-8${fontsOpt}:force_style='FontName=Noto Sans Khmer,FontSize=20,PrimaryColour=&H00FFFFFF,OutlineColour=&H80000000,Outline=2,Alignment=2,MarginV=120'[vsub]`
     );
     currentVideo = "[vsub]";
   }
@@ -134,14 +176,17 @@ async function renderEditedVideo(input, output, options = {}) {
     maps.push("-map", "[aout]");
   } else if (originalAudio) {
     maps.push("-map", "0:a?");
+  } else {
+    args.push("-an");
   }
 
   args.push(
     "-filter_complex", filters.join(";"),
     ...maps,
     "-c:v", "libx264",
-    "-preset", "ultrafast",
+    "-preset", "veryfast",
     "-crf", "23",
+    "-pix_fmt", "yuv420p",
     "-c:a", "aac",
     "-b:a", "128k",
     "-movflags", "+faststart",
@@ -173,10 +218,7 @@ async function splitVideo(input, chunkSeconds = 60) {
   }
 
   const id = path.parse(input).name;
-  const outputPattern = path.join(
-    OUTPUT_DIR,
-    `${id}-chunk-%03d.mp4`
-  );
+  const outputPattern = path.join(OUTPUT_DIR, `${id}-chunk-%03d.mp4`);
 
   await runFFmpeg([
     "-y",
