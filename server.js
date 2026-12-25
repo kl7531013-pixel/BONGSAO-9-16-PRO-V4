@@ -19,11 +19,15 @@ const PORT = Number(process.env.PORT || 10000);
 
 const ROOT = __dirname;
 const PUBLIC = path.join(ROOT, "public");
+const RELEASES = path.join(PUBLIC, "releases");
 const UPLOADS = path.join(ROOT, "uploads");
 const OUTPUTS = path.join(ROOT, "outputs");
 const JOBS_FILE = path.join(ROOT, "jobs.json");
 
-for (const dir of [UPLOADS, OUTPUTS]) {
+const APK_FILE_PATH = path.join(RELEASES, "bongsao-9-16-pro-v4.apk");
+const APK_RELEASE_URL = String(process.env.APK_RELEASE_URL || "").trim();
+
+for (const dir of [UPLOADS, OUTPUTS, RELEASES]) {
   fs.mkdirSync(dir, { recursive: true });
 }
 
@@ -33,7 +37,7 @@ app.use(express.static(PUBLIC));
 
 app.use((req, res, next) => {
   res.setHeader("Access-Control-Allow-Origin", "*");
-  res.setHeader("Access-Control-Allow-Methods", "GET,POST,OPTIONS");
+  res.setHeader("Access-Control-Allow-Methods", "GET,POST,HEAD,OPTIONS");
   res.setHeader(
     "Access-Control-Allow-Headers",
     "Content-Type,Authorization"
@@ -53,7 +57,9 @@ function loadJobs() {
     if (!fs.existsSync(JOBS_FILE)) return;
     const raw = JSON.parse(fs.readFileSync(JOBS_FILE, "utf8"));
     for (const [id, filePath] of Object.entries(raw || {})) {
-      if (fs.existsSync(filePath)) jobs.set(id, filePath);
+      if (typeof filePath === "string" && fs.existsSync(filePath)) {
+        jobs.set(id, filePath);
+      }
     }
   } catch (_) {}
 }
@@ -81,7 +87,7 @@ function getGeminiKeys() {
   if (process.env.GEMINI_API_KEY) {
     keys.push(process.env.GEMINI_API_KEY);
   }
-  return [...new Set(keys.map(k => k.trim()).filter(Boolean))];
+  return [...new Set(keys.map(k => String(k).trim()).filter(Boolean))];
 }
 
 let keyIndex = 0;
@@ -163,7 +169,7 @@ const upload = multer({
   storage,
   limits: { fileSize: 512 * 1024 * 1024 },
   fileFilter: (req, file, cb) => {
-    if (!file.mimetype.startsWith("video/")) {
+    if (!file.mimetype || !file.mimetype.startsWith("video/")) {
       return cb(new Error("សូមជ្រើសរើស File វីដេអូ"));
     }
     cb(null, true);
@@ -296,28 +302,39 @@ function findKhmerFontsDir() {
   return null;
 }
 
+function isSafeHttpUrl(url) {
+  try {
+    const parsed = new URL(url);
+    return parsed.protocol === "https:" || parsed.protocol === "http:";
+  } catch (_) {
+    return false;
+  }
+}
+
 /* ==========================================
-   HEALTH
+   HEALTH & STATIC
 ========================================== */
 
 app.get("/", (req, res) => {
   res.sendFile(path.join(PUBLIC, "index.html"));
 });
 
-app.get("/health", health);
-app.get("/api/health", health);
-
 async function health(req, res) {
   const keys = getGeminiKeys();
   const ffmpegReady = await checkFFmpeg();
+  const apkAvailable = fs.existsSync(APK_FILE_PATH) || isSafeHttpUrl(APK_RELEASE_URL);
   res.json({
     ok: true,
     service: "BONGSAO 9:16 PRO v4.1",
     geminiKeysConfigured: keys.length,
     geminiReady: keys.length > 0,
-    ffmpegReady
+    ffmpegReady,
+    apkAvailable
   });
 }
+
+app.get("/health", health);
+app.get("/api/health", health);
 
 /* ==========================================
    UPLOAD VIDEO
@@ -355,7 +372,6 @@ app.post("/api/transcribe-translate", async (req, res) => {
     const { fileId, targetLang = "Khmer" } = req.body || {};
     const input = getFile(fileId);
 
-    // Extract lightweight mono audio for Gemini inline upload
     await runFFmpeg([
       "-y",
       "-i", input,
@@ -391,7 +407,7 @@ Rules:
           { text: prompt },
           {
             inline_data: {
-              mime_type: "audio/mp3",
+              mime_type: "audio/mpeg",
               data: base64Audio
             }
           }
@@ -477,12 +493,12 @@ app.post("/api/process/portrait", async (req, res) => {
     const output = path.join(OUTPUTS, `${jobId}.mp4`);
 
     const blur = body.blur || {};
-    const bx = num(pct(blur.x, 0.18), 0.18, 0, 0.99);
-    const by = num(pct(blur.y, 0.88), 0.88, 0, 0.99);
-    const bw = num(pct(blur.width, 0.8), 0.8, 0.02, 1 - bx);
-    const bh = num(pct(blur.height, 0.12), 0.12, 0.02, 1 - by);
+    const bx = num(pct(blur.x, 0.05), 0.05, 0, 0.99);
+    const by = num(pct(blur.y, 0.75), 0.75, 0, 0.99);
+    const bw = num(pct(blur.width, 0.9), 0.9, 0.02, 1 - bx);
+    const bh = num(pct(blur.height, 0.19), 0.19, 0.02, 1 - by);
     const blurEnabled = parseBoolean(blur.enabled, true);
-    const radius = num(body.blurAmount ?? blur.amount, 10, 0, 30);
+    const radius = num(body.blurAmount ?? blur.amount, 26, 0, 30);
 
     const filters = [
       "[0:v]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,setsar=1[vbase]"
@@ -497,10 +513,11 @@ app.post("/api/process/portrait", async (req, res) => {
       const ph = even(Math.min(bh * 1920, 1920 - py));
       const safeX = Math.max(0, Math.min(px, 1080 - pw));
       const safeY = Math.max(0, Math.min(py, 1920 - ph));
+      const luma = Math.max(2, Math.min(30, Math.round(radius)));
 
       filters.push("[vbase]split=2[base][src]");
       filters.push(
-        `[src]crop=${pw}:${ph}:${safeX}:${safeY},boxblur=${Math.max(1, Math.round(radius / 2))}:2[blur]`
+        `[src]crop=${pw}:${ph}:${safeX}:${safeY},boxblur=${luma}:3[blur]`
       );
       filters.push(`[base][blur]overlay=${safeX}:${safeY}:shortest=1[vblur]`);
       current = "[vblur]";
@@ -523,7 +540,7 @@ app.post("/api/process/portrait", async (req, res) => {
         : "";
 
       filters.push(
-        `${current}subtitles='${escaped}':charenc=UTF-8${fontsOpt}:force_style='FontName=Noto Sans Khmer,FontSize=18,Alignment=2,MarginV=120,Outline=2,Shadow=1'[vsub]`
+        `${current}subtitles='${escaped}':charenc=UTF-8${fontsOpt}:force_style='FontName=Noto Sans Khmer,FontSize=18,Alignment=2,MarginV=240,Outline=2,Shadow=1'[vsub]`
       );
       current = "[vsub]";
     }
@@ -578,6 +595,36 @@ app.post("/api/process/portrait", async (req, res) => {
   } finally {
     await removeFile(srtPath);
   }
+});
+
+/* ==========================================
+   DOWNLOAD APK (ANDROID)
+========================================== */
+
+app.head("/api/download/apk", (req, res) => {
+  if (fs.existsSync(APK_FILE_PATH)) {
+    res.type("application/vnd.android.package-archive");
+    return res.sendStatus(200);
+  }
+  if (isSafeHttpUrl(APK_RELEASE_URL)) {
+    return res.redirect(302, APK_RELEASE_URL);
+  }
+  return res.sendStatus(404);
+});
+
+app.get("/api/download/apk", (req, res) => {
+  if (fs.existsSync(APK_FILE_PATH)) {
+    res.type("application/vnd.android.package-archive");
+    return res.download(APK_FILE_PATH, "BONGSAO-9-16-PRO-V4.apk");
+  }
+  if (isSafeHttpUrl(APK_RELEASE_URL)) {
+    return res.redirect(302, APK_RELEASE_URL);
+  }
+  return res.status(404).json({
+    ok: false,
+    error:
+      "មិនទាន់មាន File APK នៅលើ Server ទេ។ សូមដាក់ bongsao-9-16-pro-v4.apk ក្នុង public/releases/ ឬកំណត់ APK_RELEASE_URL។"
+  });
 });
 
 /* ==========================================
