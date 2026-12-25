@@ -1,155 +1,48 @@
 
-<!DOCTYPE html>
-<html lang="km">
-<head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="theme-color" content="#101827">
-<title>BONGSAO 9:16 PRO V4</title>
-<link rel="stylesheet" href="/style.css">
-</head>
-<body>
+<section id="manualBlurSection">
+  <h2>⑤ កំណត់ Blur អក្សរដើម</h2>
 
-<header>
-  <h1>🎬 BONGSAO 9:16 ពេញ PRO (v4)</h1>
-  <p>Khmer AI Video Dubbing Studio</p>
-</header>
+  <label>
+    <input type="checkbox" id="blurEnabled" checked>
+    បើក Manual Blur
+  </label>
 
-<main>
+  <div id="blurPreview"
+       style="position:relative;width:100%;max-width:400px;margin:auto;background:#111;touch-action:none;overflow:hidden;">
+    <video id="blurVideo"
+           style="width:100%;display:block;"
+           muted playsinline></video>
 
-<section>
-<h2>① ជ្រើសរើសវីដេអូ និងសំឡេងដើម</h2>
-<input id="videoFile" type="file" accept="video/*">
-<video id="videoPreview" controls playsinline></video>
+    <div id="blurBox"
+         style="position:absolute;left:18%;top:88%;width:80%;height:12%;
+         border:2px solid #00e5ff;background:#00e5ff33;
+         box-sizing:border-box;touch-action:none;cursor:move;">
+      <span style="position:absolute;left:4px;top:-22px;color:white;background:#007c91;padding:2px 6px;font-size:12px;">
+        BLUR
+      </span>
+      <div id="blurResize"
+           style="position:absolute;right:-5px;bottom:-5px;width:22px;height:22px;
+           background:#00e5ff;border:2px solid white;border-radius:50%;
+           touch-action:none;"></div>
+    </div>
+  </div>
 
-<div class="buttons">
-<button id="minus">⏪ -1 វិនាទី</button>
-<button id="plus">⏩ +1 វិនាទី</button>
-</div>
+  <p>អូសប្រអប់ដើម្បីប្ដូរទីតាំង។ អូសរង្វង់ដើម្បីពង្រីក/បង្រួម។</p>
 
-<label>
-<input type="checkbox" id="originalAudio" checked>
- សំឡេងដើម: បើក
-</label>
+  <label>X: <span id="blurXValue">18%</span></label>
+  <input type="range" id="blurX" min="0" max="99" value="18">
+
+  <label>Y: <span id="blurYValue">88%</span></label>
+  <input type="range" id="blurY" min="0" max="99" value="88">
+
+  <label>ទទឹង: <span id="blurWidthValue">80%</span></label>
+  <input type="range" id="blurWidth" min="1" max="100" value="80">
+
+  <label>កម្ពស់: <span id="blurHeightValue">12%</span></label>
+  <input type="range" id="blurHeight" min="1" max="100" value="12">
+
+  <label>កម្រិត Blur: <span id="blurAmountValue">10</span></label>
+  <input type="range" id="blurAmount" min="0" max="30" value="10">
+
+  <button type="button" id="blurReset">↺ កំណត់ឡើងវិញ</button>
 </section>
-
-<section>
-<h2>② ភាសាបកប្រែ និងសំឡេង AI</h2>
-
-<label>ភាសាដើម</label>
-<select id="sourceLanguage">
-<option value="auto">ស្វ័យប្រវត្តិ (Auto)</option>
-<option value="Chinese">ចិន</option>
-<option value="English">អង់គ្លេស</option>
-<option value="Thai">ថៃ</option>
-<option value="Vietnamese">វៀតណាម</option>
-<option value="Korean">កូរ៉េ</option>
-<option value="Japanese">ជប៉ុន</option>
-</select>
-
-<label>ភាសាលទ្ធផល</label>
-<select id="targetLanguage">
-<option value="km">ភាសាខ្មែរ (Khmer)</option>
-</select>
-
-<label>សំឡេងខ្មែរ</label>
-<select id="voice">
-<option value="male">ប្រុស - Piseth</option>
-<option value="female">ស្រី - Sreymom</option>
-</select>
-
-<label>របៀបសំឡេង</label>
-<select id="audioMode">
-<option value="mixed">AI TTS + Cover មនុស្សពិត</option>
-<option value="ai">AI TTS តែប៉ុណ្ណោះ</option>
-<option value="cover">Cover មនុស្សពិតតែប៉ុណ្ណោះ</option>
-</select>
-
-<label>ជ្រើស File សំឡេង Cover</label>
-<input id="coverFile" type="file" accept="audio/*">
-</section>
-
-<section>
-<h2>③ កាត់វីដេអូជាកង់</h2>
-<label>រយៈពេលក្នុងមួយកង់ (វិនាទី)</label>
-<input id="chunkDuration" type="number" value="60" min="10">
-<p id="chunkCount">ចំនួនកង់: មិនទាន់មានវីដេអូ</p>
-</section>
-
-<section>
-<h2>④ ចំណងជើង Logo និង SRT</h2>
-
-<label>ចំណងជើងរឿង</label>
-<input id="videoTitle" value="BONGSAO 9:16 PRO">
-
-<label>Logo PNG/JPG</label>
-<input id="logoFile" type="file" accept="image/png,image/jpeg">
-
-<label>ដាក់ File SRT</label>
-<input id="srtFile" type="file" accept=".srt">
-
-<label>កែអត្ថបទ SRT</label>
-<textarea id="srtText" rows="6"
-placeholder="ដាក់អត្ថបទ SRT នៅទីនេះ"></textarea>
-
-<button id="downloadSrt">⬇ ទាញយក SRT</button>
-</section>
-
-<section>
-<h2>⑤ កំណត់ Blur អក្សរដើម</h2>
-
-<label>កម្រិត Blur</label>
-<input id="blurAmount" type="range" min="0" max="30" value="10">
-
-<label>X: 18%</label>
-<input id="blurX" type="range" min="0" max="100" value="18">
-
-<label>Y: 88%</label>
-<input id="blurY" type="range" min="0" max="100" value="88">
-
-<label>ទទឹង: 80%</label>
-<input id="blurWidth" type="range" min="1" max="100" value="80">
-
-<label>កម្ពស់: 12%</label>
-<input id="blurHeight" type="range" min="1" max="100" value="12">
-
-<p>AI Auto Blur នឹងភ្ជាប់នៅជំហានបន្ទាប់។</p>
-</section>
-
-<section>
-<h2>⑥ Backend និង Gemini API Keys</h2>
-
-<label>Render Backend URL</label>
-<input id="backendUrl"
-placeholder="https://your-service.onrender.com">
-
-<div id="apiKeys"></div>
-
-<button id="saveKeys">💾 រក្សាទុក Keys</button>
-<button id="checkServer">🔌 ពិនិត្យ Server</button>
-
-<p id="serverStatus">មិនទាន់ពិនិត្យ Server</p>
-</section>
-
-<section>
-<h2>⑦ បកប្រែ និងទាញយក MP4</h2>
-
-<progress id="progress" value="0" max="100"></progress>
-<p id="progressText">0%</p>
-
-<button id="startTranslate">▶ ចាប់ផ្ដើមបកប្រែ</button>
-<button id="pauseTranslate">⏸ ផ្អាក</button>
-<button id="stopTranslate">⏹ បញ្ឈប់</button>
-
-<button id="downloadMp4" disabled>
-⬇ ទាញយក MP4
-</button>
-
-<p id="jobStatus">
-សូមជ្រើសរើសវីដេអូជាមុន។
-</p>
-</section>
-
-</main>
-
-<script src="/app.js" defer></script>
