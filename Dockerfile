@@ -1,29 +1,26 @@
-
 FROM node:20-bookworm-slim
 
 WORKDIR /app
 
-ENV NODE_ENV=production
-ENV PORT=10000
+ENV DEBIAN_FRONTEND=noninteractive
 
-# Install FFmpeg
-RUN apt-get update && \
-    apt-get install -y --no-install-recommends \
+RUN apt-get update && apt-get install -y --no-install-recommends \
     ffmpeg \
     ca-certificates \
     fonts-noto-core \
     && rm -rf /var/lib/apt/lists/*
 
-# Install Node dependencies
-COPY package*.json ./
-RUN npm ci --omit=dev
+COPY package.json ./
 
-# Copy application
+RUN npm install --omit=dev --no-audit --no-fund
+
 COPY . .
 
-# Create working directories
 RUN mkdir -p uploads outputs
+
+ENV NODE_ENV=production
+ENV PORT=10000
 
 EXPOSE 10000
 
-CMD ["node", "server.js"]
+CMD ["npm", "start"]
