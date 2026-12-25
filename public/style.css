@@ -1,25 +1,46 @@
 
+/* =====================================
+   BONGSAO 9:16 PRO V4
+   COMPLETE MOBILE PRO DESIGN
+===================================== */
+
 :root {
   font-family: system-ui, sans-serif;
   color: #f1f5f9;
   background: #080d18;
   font-synthesis: none;
+  color-scheme: dark;
 }
 
 * {
   box-sizing: border-box;
 }
 
+html {
+  min-width: 320px;
+  scroll-behavior: smooth;
+}
+
 body {
   margin: 0;
   min-width: 320px;
-  background: linear-gradient(160deg, #101b32, #080d18 55%);
+  background: linear-gradient(
+    160deg,
+    #101b32,
+    #080d18 55%
+  );
 }
 
+/* HEADER */
+
 header {
-  padding: 22px 16px;
+  padding: 22px 14px;
   text-align: center;
-  background: #101b32;
+  background: linear-gradient(
+    135deg,
+    #101b32,
+    #172d4c
+  );
   border-bottom: 1px solid #263754;
 }
 
@@ -32,16 +53,26 @@ header h1 {
 
 header p {
   color: #a9bad1;
-  margin: 8px 0 0;
-  font-size: 13px;
+  margin: 8px 0;
+  font-size: 14px;
 }
+
+header small {
+  color: #38d9ff;
+  font-size: 11px;
+}
+
+/* MAIN */
 
 main {
   width: min(100% - 24px, 760px);
   margin: 18px auto 50px;
 }
 
-section {
+/* PANELS */
+
+section,
+.panel {
   background: #111c30;
   border: 1px solid #263957;
   border-radius: 15px;
@@ -61,12 +92,16 @@ h3 {
   color: #d8e7fa;
 }
 
+/* LABELS */
+
 label {
   display: block;
   color: #cbd5e1;
   font-size: 13px;
   margin: 12px 0 6px;
 }
+
+/* INPUTS */
 
 input,
 select,
@@ -86,17 +121,20 @@ input:focus,
 select:focus,
 textarea:focus {
   border-color: #38d9ff;
+  box-shadow: 0 0 0 2px #38d9ff22;
 }
 
 input[type="range"] {
   padding: 0;
   accent-color: #22d3ee;
+  cursor: pointer;
 }
 
 input[type="checkbox"] {
   width: 18px;
   min-height: 18px;
   accent-color: #22d3ee;
+  vertical-align: middle;
 }
 
 input[type="file"] {
@@ -109,6 +147,8 @@ textarea {
   resize: vertical;
 }
 
+/* BUTTONS */
+
 button {
   border: 0;
   border-radius: 10px;
@@ -119,6 +159,7 @@ button {
   font-size: 14px;
   font-weight: 700;
   cursor: pointer;
+  transition: .2s;
 }
 
 button:active {
@@ -130,27 +171,47 @@ button:disabled {
   cursor: not-allowed;
 }
 
-#startTranslate {
+#startTranslate,
+#startProcess {
   width: 100%;
   min-height: 52px;
   margin-top: 15px;
-  background: linear-gradient(90deg, #087fa5, #087e67);
+  background: linear-gradient(
+    90deg,
+    #087fa5,
+    #087e67
+  );
   font-size: 17px;
 }
 
 #downloadMp4 {
+  display: block;
   width: 100%;
   min-height: 48px;
+  padding: 14px;
+  margin-top: 12px;
+  text-align: center;
+  border-radius: 10px;
   background: #16834d;
+  color: white;
+  font-weight: 800;
+  text-decoration: none;
 }
 
 #pauseTranslate {
   background: #a66b12;
 }
 
-#stopTranslate {
+#stopTranslate,
+#stopProcess {
   background: #a83242;
 }
+
+#blurReset {
+  background: #52647c;
+}
+
+/* VIDEO 9:16 */
 
 #videoPreview {
   display: block;
@@ -162,6 +223,77 @@ button:disabled {
   border-radius: 12px;
   border: 1px solid #344968;
 }
+
+/* MANUAL BLUR PREVIEW */
+
+#blurPreview {
+  position: relative;
+  width: min(100%, 340px);
+  aspect-ratio: 9 / 16;
+  margin: 12px auto;
+  overflow: hidden;
+  background: #000;
+  touch-action: none;
+  border-radius: 12px;
+}
+
+#blurPreview video {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+#blurBox {
+  position: absolute;
+  left: 18%;
+  top: 88%;
+  width: 80%;
+  height: 12%;
+  border: 2px solid #00e5ff;
+  background: #00e5ff33;
+  box-sizing: border-box;
+  cursor: move;
+  touch-action: none;
+  z-index: 5;
+}
+
+#blurBox span {
+  position: absolute;
+  top: -22px;
+  left: 0;
+  padding: 2px 6px;
+  color: white;
+  background: #087eae;
+  font-size: 11px;
+  font-weight: bold;
+  border-radius: 4px;
+}
+
+#blurResize {
+  position: absolute;
+  right: -6px;
+  bottom: -6px;
+  width: 23px;
+  height: 23px;
+  background: #00e5ff;
+  border: 2px solid white;
+  border-radius: 50%;
+  touch-action: none;
+  cursor: nwse-resize;
+}
+
+#manualBlurSection input[type="range"] {
+  margin-bottom: 5px;
+}
+
+#manualBlurSection p {
+  color: #a9bad1;
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+/* PROGRESS */
 
 #progress {
   width: 100%;
@@ -176,10 +308,14 @@ button:disabled {
   color: #b8cce3;
   font-size: 13px;
   overflow-wrap: anywhere;
+  white-space: pre-wrap;
 }
 
+/* LAYOUT */
+
 .row,
-.controls {
+.controls,
+.buttons {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
@@ -201,7 +337,26 @@ hr {
   margin: 16px 0;
 }
 
+/* LINKS */
+
+a {
+  color: #38d9ff;
+}
+
+/* HIDDEN */
+
+[hidden] {
+  display: none !important;
+}
+
+/* MOBILE ANDROID */
+
 @media (max-width: 480px) {
+
+  header {
+    padding: 18px 10px;
+  }
+
   header h1 {
     font-size: 19px;
   }
@@ -211,12 +366,35 @@ hr {
     margin-top: 10px;
   }
 
-  section {
+  section,
+  .panel {
     padding: 13px;
     border-radius: 12px;
   }
 
+  h2 {
+    font-size: 16px;
+  }
+
   button {
     padding: 11px 12px;
+    font-size: 13px;
+  }
+
+  #videoPreview,
+  #blurPreview {
+    width: min(100%, 320px);
+  }
+}
+
+/* DESKTOP */
+
+@media (min-width: 768px) {
+  main {
+    width: min(100% - 40px, 760px);
+  }
+
+  section {
+    padding: 20px;
   }
 }
