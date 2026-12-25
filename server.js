@@ -1,9 +1,8 @@
 "use strict";
 
 /* ==========================================
-   BONGSAO 9:16 PRO V4.2
-   BACKGROUND JOB + POLLING VIDEO BACKEND
-   Node.js 20 + Express + FFmpeg + Gemini
+   BONGSAO 9:16 PRO V4.2 (PART 1/2)
+   CONFIG, JOBS, GEMINI, UPLOAD, SRT, APK
 ========================================== */
 
 const express = require("express");
@@ -43,12 +42,8 @@ app.use((req, res, next) => {
   next();
 });
 
-/* ==========================================
-   PERSISTENT FILES & RENDER JOBS
-========================================== */
-
 const filesMap = new Map();
-const renderJobs = new Map(); // jobId -> { id, status, progress, message, downloadUrl, error, updatedAt }
+const renderJobs = new Map();
 
 function loadFilesMap() {
   try {
@@ -82,10 +77,6 @@ function setRenderJob(id, patch) {
   renderJobs.set(id, next);
   return next;
 }
-
-/* ==========================================
-   GEMINI MULTI API KEYS
-========================================== */
 
 function getGeminiKeys() {
   const keys = [];
@@ -153,10 +144,6 @@ async function geminiRequest(contents, generationConfig = {}) {
   throw lastError || new Error("Gemini Keys ទាំងអស់បរាជ័យ");
 }
 
-/* ==========================================
-   FILE UPLOAD
-========================================== */
-
 const storage = multer.diskStorage({
   destination: UPLOADS,
   filename: (req, file, cb) => {
@@ -193,10 +180,6 @@ function getFile(id) {
   }
   return file;
 }
-
-/* ==========================================
-   FFMPEG HELPERS
-========================================== */
 
 function runCommand(command, args, timeout = 1800000, onProgress = null) {
   return new Promise((resolve, reject) => {
@@ -330,10 +313,6 @@ function isSafeHttpUrl(url) {
   }
 }
 
-/* ==========================================
-   HEALTH & STATIC
-========================================== */
-
 app.get("/", (req, res) => {
   res.sendFile(path.join(PUBLIC, "index.html"));
 });
@@ -355,10 +334,6 @@ async function health(req, res) {
 app.get("/health", health);
 app.get("/api/health", health);
 
-/* ==========================================
-   UPLOAD VIDEO
-========================================== */
-
 app.post("/api/upload", upload.single("video"), (req, res) => {
   try {
     if (!req.file) {
@@ -376,10 +351,6 @@ app.post("/api/upload", upload.single("video"), (req, res) => {
     res.status(500).json({ ok: false, error: error.message });
   }
 });
-
-/* ==========================================
-   AUTO TRANSCRIBE + TRANSLATE VIDEO -> SRT
-========================================== */
 
 app.post("/api/transcribe-translate", async (req, res) => {
   const tempAudio = path.join(UPLOADS, `${crypto.randomUUID()}.mp3`);
@@ -427,10 +398,6 @@ Rules:
   }
 });
 
-/* ==========================================
-   GEMINI SRT TRANSLATION
-========================================== */
-
 app.post("/api/translate-srt", async (req, res) => {
   try {
     const source = String(req.body?.srtText || "").trim();
@@ -467,9 +434,9 @@ ${batch}
     res.status(500).json({ ok: false, error: error.message });
   }
 });
-
 /* ==========================================
-   BACKGROUND VIDEO RENDERING (9:16)
+   BONGSAO 9:16 PRO V4.2 (PART 2/2)
+   BACKGROUND JOB, POLLING, APK, MP4, LISTEN
 ========================================== */
 
 async function startPortraitJob(body) {
@@ -614,10 +581,6 @@ app.get("/api/job/:id", (req, res) => {
   res.json({ ok: true, job });
 });
 
-/* ==========================================
-   DOWNLOAD APK (ANDROID)
-========================================== */
-
 app.head("/api/download/apk", (req, res) => {
   if (fs.existsSync(APK_FILE_PATH)) {
     res.type("application/vnd.android.package-archive");
@@ -644,10 +607,6 @@ app.get("/api/download/apk", (req, res) => {
   });
 });
 
-/* ==========================================
-   DOWNLOAD MP4
-========================================== */
-
 app.get("/api/download/:id", (req, res) => {
   const id = req.params.id;
   if (!/^[a-f0-9-]{36}$/i.test(id)) {
@@ -662,10 +621,6 @@ app.get("/api/download/:id", (req, res) => {
   res.download(file, "BONGSAO-9-16-PRO.mp4");
 });
 
-/* ==========================================
-   ERROR HANDLER
-========================================== */
-
 app.use((err, req, res, next) => {
   console.error("SERVER ERROR:", err);
   if (res.headersSent) return next(err);
@@ -677,4 +632,5 @@ app.use((err, req, res, next) => {
 
 app.listen(PORT, "0.0.0.0", () => {
   console.log(`BONGSAO 9:16 PRO v4.2 listening on ${PORT}`);
-  console.log(`Gemini Keys configured: ${getGeminiKeys().length
+  console.log(`Gemini Keys configured: ${getGeminiKeys().length}`);
+});
