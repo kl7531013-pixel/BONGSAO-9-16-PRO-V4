@@ -16,8 +16,9 @@ const PUBLIC_DIR = path.join(ROOT_DIR, "public");
 const WORK_DIR = process.env.WORK_DIR || path.join(ROOT_DIR, "tmp_work");
 const UPLOAD_DIR = path.join(WORK_DIR, "uploads");
 const TTS_DIR = path.join(WORK_DIR, "tts_cache");
+const BATCH_DIR = path.join(WORK_DIR, "batches");
 
-for (const dir of [PUBLIC_DIR, UPLOAD_DIR, TTS_DIR]) {
+for (const dir of [PUBLIC_DIR, UPLOAD_DIR, TTS_DIR, BATCH_DIR]) {
   fs.mkdirSync(dir, { recursive: true });
 }
 
@@ -38,6 +39,22 @@ const GEMINI_MODELS = [GEMINI_MODEL, "gemini-3.5-flash-lite"].filter(
   (v, i, a) => v && !v.includes("2.5-flash-lite") && a.indexOf(v) === i
 );
 
+const GEMINI_TTS_MODEL = (
+  process.env.GEMINI_TTS_MODEL || "gemini-3.8-flash-tts"
+).trim();
+
+const GEMINI_TTS_FALLBACK_MODELS = (
+  process.env.GEMINI_TTS_FALLBACK_MODELS || GEMINI_TTS_MODEL
+)
+  .split(/[\n,]+/)
+  .map((m) => m.trim())
+  .filter((m, i, a) => m && a.indexOf(m) === i);
+
+const MALE_VOICE = (process.env.KM_MALE_VOICE || "Charon").trim();
+const FEMALE_VOICE = (process.env.KM_FEMALE_VOICE || "Aoede").trim();
+
+const BATCH_JOBS = new Map();
+
 const upload = multer({
   storage: multer.diskStorage({
     destination: (_req, _file, cb) => cb(null, UPLOAD_DIR),
@@ -48,6 +65,8 @@ const upload = multer({
   }),
   limits: { fileSize: 1024 * 1024 * 1024 * 3 }, // 3GB
 });
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 function safeSegment(value) {
   return String(value || "").replace(/[^a-zA-Z0-9._-]/g, "");
@@ -70,6 +89,34 @@ function mergeKeys(clientKeys) {
   return Array.from(new Set([...fromClient, ...ENV_KEYS]));
 }
 
+function isTransientDemandError(err) {
+  const msg = String(err?.message || err || "").toLowerCase();
+  return (
+    msg.includes("high demand") ||
+    msg.includes("overloaded") ||
+    msg.includes("unavailable") ||
+    msg.includes("503") ||
+    msg.includes("429") ||
+    msg.includes("quota") ||
+    msg.includes("resource_exhausted")
+  );
+}
+
+function runCmd(cmd, args) {
+  return new Promise((resolve, reject) => {
+    const p = spawn(cmd, args);
+    let stderr = "";
+    let stdout = "";
+    p.stdout.on("data", (d) => (stdout += d.toString()));
+    p.stderr.on("data", (d) => (stderr += d.toString()));
+    p.on("error", reject);
+    p.on("close", (code) => {
+      if (code === 0) resolve({ stdout, stderr });
+      else reject(new Error(stderr || `${cmd} exited with ${code}`));
+    });
+  });
+}
+
 async function callGeminiWithKeys(parts, clientKeys = [], systemInstruction = "") {
   const keys = mergeKeys(clientKeys);
   if (!keys.length) {
@@ -89,33 +136,41 @@ async function callGeminiWithKeys(parts, clientKeys = [], systemInstruction = ""
       const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
         model
       )}:generateContent?key=${encodeURIComponent(key)}`;
-      try {
-        const res = await fetch(url, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            systemInstruction: systemInstruction
-              ? { parts: [{ text: systemInstruction }] }
-              : undefined,
-            contents: [{ role: "user", parts }],
-            generationConfig: { temperature: 0.15 },
-          }),
-        });
-        const data = await res.json();
-        if (!res.ok) {
-          throw new Error(data?.error?.message || `Gemini HTTP ${res.status}`);
-        }
-        const raw =
-          data?.candidates?.[0]?.content?.parts
-            ?.map((p) => p.text || "")
-            .join("")
-            .trim() || "";
-        if (!raw) throw new Error("Empty Gemini response");
-        return stripChinese(raw);
-      } catch (err) {
-        lastErr = err;
-        if (mIdx === 0 && !primaryErr) {
-          primaryErr = err;
+
+      for (let attempt = 0; attempt < 2; attempt++) {
+        try {
+          const res = await fetch(url, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              systemInstruction: systemInstruction
+                ? { parts: [{ text: systemInstruction }] }
+                : undefined,
+              contents: [{ role: "user", parts }],
+              generationConfig: { temperature: 0.15 },
+            }),
+          });
+          const data = await res.json();
+          if (!res.ok) {
+            throw new Error(data?.error?.message || `Gemini HTTP ${res.status}`);
+          }
+          const raw =
+            data?.candidates?.[0]?.content?.parts
+              ?.map((p) => p.text || "")
+              .join("")
+              .trim() || "";
+          if (!raw) throw new Error("Empty Gemini response");
+          return stripChinese(raw);
+        } catch (err) {
+          lastErr = err;
+          if (mIdx === 0 && !primaryErr) {
+            primaryErr = err;
+          }
+          if (isTransientDemandError(err) && attempt < 1) {
+            await sleep(1200 * (attempt + 1));
+          } else {
+            break;
+          }
         }
       }
     }
@@ -124,11 +179,360 @@ async function callGeminiWithKeys(parts, clientKeys = [], systemInstruction = ""
   throw primaryErr || lastErr || new Error("Gemini request failed");
 }
 
+function detectKhmerSpeaker(text) {
+  const s = String(text || "").trim();
+  if (
+    /^\[?(M|MALE|ប្រុស)\]?[:\-\s]/i.test(s) ||
+    /(លោក|ថៅកែ|បងប្រុស|ពូ|តា|មេបញ្ជាការ|បញ្ជា|បិទទីតាំង)/.test(s)
+  ) {
+    return { speaker: "Male", voice: MALE_VOICE, edgeVoice: "km-KH-PisethNeural" };
+  }
+  if (
+    /^\[?(F|FEMALE|ស្រី)\]?[:\-\s]/i.test(s) ||
+    /(បងស្រី|មីង|អ្នកនាង|កញ្ញា|អូនស្រី)/.test(s)
+  ) {
+    return {
+      speaker: "Female",
+      voice: FEMALE_VOICE,
+      edgeVoice: "km-KH-SreymomNeural",
+    };
+  }
+  return {
+    speaker: "Female",
+    voice: FEMALE_VOICE,
+    edgeVoice: "km-KH-SreymomNeural",
+  };
+}
+
+function cleanDialogueLine(text) {
+  return stripChinese(String(text || ""))
+    .replace(/^\[?(M|F|MALE|FEMALE|ប្រុស|ស្រី)\]?[:\-\s]+/i, "")
+    .trim();
+}
+
+function parseSrtBlocks(srt) {
+  return String(srt || "")
+    .trim()
+    .split(/\r?\n\r?\n/)
+    .map((block) => {
+      const lines = block
+        .split(/\r?\n/)
+        .map((l) => l.trim())
+        .filter(Boolean);
+      if (lines.length < 2) return null;
+      const text = cleanDialogueLine(lines.slice(2).join(" "));
+      if (!text) return null;
+      return { text };
+    })
+    .filter(Boolean);
+}
+
+async function geminiKhmerTtsToWav(text, voiceName, outWav, apiKeys = []) {
+  const cleanText = cleanDialogueLine(text);
+  if (!cleanText) throw new Error("Empty Khmer text");
+
+  const keys = mergeKeys(apiKeys);
+  if (!keys.length) throw new Error("Missing Gemini API keys");
+
+  const prompt = [
+    "Read the following Khmer text naturally with clear emotion and native pacing.",
+    "Do not add any intro, outro, translation, or English words:",
+    cleanText,
+  ].join("\n");
+
+  let lastErr = null;
+  for (const model of GEMINI_TTS_FALLBACK_MODELS) {
+    for (const key of keys) {
+      for (let attempt = 0; attempt < 2; attempt++) {
+        try {
+          const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
+            model
+          )}:generateContent?key=${encodeURIComponent(key)}`;
+
+          const res = await fetch(url, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              contents: [{ role: "user", parts: [{ text: prompt }] }],
+              generationConfig: {
+                responseModalities: ["AUDIO"],
+                speechConfig: {
+                  languageCode: "km-KH",
+                  voiceConfig: {
+                    prebuiltVoiceConfig: { voiceName },
+                  },
+                },
+              },
+            }),
+          });
+
+          const data = await res.json();
+          if (!res.ok) {
+            throw new Error(data?.error?.message || `TTS HTTP ${res.status}`);
+          }
+
+          const part = data?.candidates?.[0]?.content?.parts?.find(
+            (p) => p?.inlineData?.data
+          );
+          if (!part?.inlineData?.data) {
+            throw new Error("No audio inlineData returned");
+          }
+
+          const mime = String(part.inlineData.mimeType || "");
+          const buf = Buffer.from(part.inlineData.data, "base64");
+
+          if (mime.includes("wav")) {
+            await fsp.writeFile(outWav, buf);
+          } else {
+            const rawPath = `${outWav}.pcm`;
+            await fsp.writeFile(rawPath, buf);
+            await runCmd("ffmpeg", [
+              "-y",
+              "-f",
+              "s16le",
+              "-ar",
+              "24000",
+              "-ac",
+              "1",
+              "-i",
+              rawPath,
+              "-ar",
+              "48000",
+              "-ac",
+              "2",
+              outWav,
+            ]).catch(async () => {
+              await runCmd("ffmpeg", [
+                "-y",
+                "-i",
+                rawPath,
+                "-ar",
+                "48000",
+                "-ac",
+                "2",
+                outWav,
+              ]);
+            });
+            await fsp.unlink(rawPath).catch(() => {});
+          }
+
+          if (fs.existsSync(outWav) && fs.statSync(outWav).size > 0) {
+            return outWav;
+          }
+          throw new Error("Generated WAV is empty");
+        } catch (err) {
+          lastErr = err;
+          if (isTransientDemandError(err) && attempt < 1) {
+            await sleep(1200 * (attempt + 1));
+          } else {
+            break;
+          }
+        }
+      }
+    }
+  }
+
+  throw lastErr || new Error("Gemini TTS failed");
+}
+
+async function generateKhmerVoiceoverFromSrt(
+  srtText,
+  workDir,
+  rate = "+0%",
+  apiKeys = []
+) {
+  const blocks = parseSrtBlocks(srtText);
+  const lines = blocks.length
+    ? blocks.map((b) => b.text)
+    : [cleanDialogueLine(srtText)].filter(Boolean);
+
+  if (!lines.length) return null;
+
+  const wavParts = [];
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    const speaker = detectKhmerSpeaker(line);
+    const wavPath = path.join(workDir, `line_${String(i).padStart(3, "0")}.wav`);
+
+    try {
+      await geminiKhmerTtsToWav(line, speaker.voice, wavPath, apiKeys);
+      wavParts.push(wavPath);
+    } catch {
+      const mp3Fallback = `${wavPath}.mp3`;
+      try {
+        await runCmd("edge-tts", [
+          "--voice",
+          speaker.edgeVoice,
+          "--rate",
+          rate,
+          "--text",
+          line,
+          "--write-media",
+          mp3Fallback,
+        ]);
+        await runCmd("ffmpeg", [
+          "-y",
+          "-i",
+          mp3Fallback,
+          "-ar",
+          "48000",
+          "-ac",
+          "2",
+          wavPath,
+        ]);
+        await fsp.unlink(mp3Fallback).catch(() => {});
+        if (fs.existsSync(wavPath) && fs.statSync(wavPath).size > 0) {
+          wavParts.push(wavPath);
+        }
+      } catch {
+        // រំលងបន្ទាត់ដែលបរាជ័យទាំងពីរ តែបន្តបន្ទាត់ផ្សេង
+      }
+    }
+  }
+
+  if (!wavParts.length) return null;
+
+  const listPath = path.join(workDir, "concat_list.txt");
+  const listContent = wavParts
+    .map((p) => `file '${p.replace(/'/g, "'\\''")}'`)
+    .join("\n");
+  await fsp.writeFile(listPath, listContent, "utf8");
+
+  const mergedWav = path.join(workDir, "khmer_dub_full.wav");
+  await runCmd("ffmpeg", [
+    "-y",
+    "-f",
+    "concat",
+    "-safe",
+    "0",
+    "-i",
+    listPath,
+    "-c:a",
+    "pcm_s16le",
+    "-ar",
+    "48000",
+    "-ac",
+    "2",
+    mergedWav,
+  ]);
+
+  return fs.existsSync(mergedWav) && fs.statSync(mergedWav).size > 0
+    ? mergedWav
+    : null;
+}
+
+function build916Filter(mode = "blur") {
+  if (mode === "crop") {
+    return "crop=ih*(9/16):ih:(iw-ih*(9/16))/2:0,scale=1080:1920,setsar=1";
+  }
+  return [
+    "[0:v]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,boxblur=20:5[bg]",
+    "[0:v]scale=1080:1920:force_original_aspect_ratio=decrease[fg]",
+    "[bg][fg]overlay=(W-w)/2:(H-h)/2,setsar=1",
+  ].join(";");
+}
+
+async function mergeVideoWithKhmerAudioOnly(
+  video916Path,
+  khmerAudioPath,
+  outMp4Path
+) {
+  if (!khmerAudioPath || !fs.existsSync(khmerAudioPath)) {
+    throw new Error("មិនមានសំឡេងខ្មែរសម្រាប់ផ្គុំទេ");
+  }
+  if (fs.statSync(khmerAudioPath).size === 0) {
+    throw new Error("File សំឡេងខ្មែរទទេ (0 bytes)");
+  }
+
+  await runCmd("ffmpeg", [
+    "-y",
+    "-i",
+    video916Path,
+    "-i",
+    khmerAudioPath,
+    "-map",
+    "0:v:0",
+    "-map",
+    "1:a:0",
+    "-c:v",
+    "copy",
+    "-c:a",
+    "aac",
+    "-b:a",
+    "192k",
+    "-shortest",
+    outMp4Path,
+  ]);
+
+  if (!fs.existsSync(outMp4Path) || fs.statSync(outMp4Path).size === 0) {
+    throw new Error("បរាជ័យក្នុងការបង្កើតវីដេអូចុងក្រោយ");
+  }
+}
+
+async function findUploadedFile(fileId) {
+  const cleanId = safeSegment(fileId);
+  if (!cleanId) return null;
+  const entries = await fsp.readdir(UPLOAD_DIR);
+  const match = entries.find(
+    (f) => path.parse(f).name === cleanId || f === cleanId
+  );
+  return match ? path.join(UPLOAD_DIR, match) : null;
+}
+
+async function transcribeChunkToKhmerSrt(chunkPath, apiKeys) {
+  const stat = await fsp.stat(chunkPath);
+  const sys =
+    "You are a professional Khmer video translator. Output 100% natural Khmer SRT only. Zero Chinese, zero Pinyin, zero English explanations.";
+
+  if (stat.size <= 18 * 1024 * 1024) {
+    const b64 = (await fsp.readFile(chunkPath)).toString("base64");
+    return callGeminiWithKeys(
+      [
+        { inlineData: { mimeType: "video/mp4", data: b64 } },
+        {
+          text: "Transcribe and translate to 100% natural Khmer SRT. Return ONLY raw SRT.",
+        },
+      ],
+      apiKeys,
+      sys
+    );
+  }
+
+  const audioPath = `${chunkPath}.mp3`;
+  await runCmd("ffmpeg", [
+    "-y",
+    "-i",
+    chunkPath,
+    "-vn",
+    "-ac",
+    "1",
+    "-ar",
+    "16000",
+    "-b:a",
+    "48k",
+    audioPath,
+  ]);
+  const b64Audio = (await fsp.readFile(audioPath)).toString("base64");
+  await fsp.unlink(audioPath).catch(() => {});
+
+  return callGeminiWithKeys(
+    [
+      { inlineData: { mimeType: "audio/mp3", data: b64Audio } },
+      {
+        text: "Transcribe and translate this audio into 100% natural Khmer SRT. Return ONLY raw SRT.",
+      },
+    ],
+    apiKeys,
+    sys
+  );
+}
+
 app.get("/api/health", (_req, res) => {
   res.json({
     ok: true,
     model: GEMINI_MODEL,
     models: GEMINI_MODELS,
+    ttsModel: GEMINI_TTS_MODEL,
     envKeysCount: ENV_KEYS.length,
   });
 });
@@ -206,46 +610,51 @@ app.post("/api/transcribe-translate", async (req, res) => {
 app.post("/api/tts", async (req, res) => {
   try {
     const text = String(req.body?.text || "").trim();
-    const voice =
-      safeSegment(req.body?.voice || "km-KH-SreymomNeural") ||
-      "km-KH-SreymomNeural";
     const rate = String(req.body?.rate || "+0%").trim();
+    const apiKeys = req.body?.apiKeys || [];
     if (!text) {
       return res.status(400).json({ ok: false, error: "ទទេ" });
     }
 
+    const speaker = detectKhmerSpeaker(text);
+    const requestedVoice = safeSegment(req.body?.voice || speaker.voice) || speaker.voice;
     const hash = crypto
       .createHash("sha1")
-      .update(`${voice}|${rate}|${text}`)
+      .update(`km-auto|${requestedVoice}|${rate}|${text}`)
       .digest("hex");
-    const outMp3 = path.join(TTS_DIR, `${hash}.mp3`);
+    const outWav = path.join(TTS_DIR, `${hash}.wav`);
 
-    if (!fs.existsSync(outMp3)) {
-      await new Promise((resolve, reject) => {
-        const p = spawn("edge-tts", [
+    if (!fs.existsSync(outWav) || fs.statSync(outWav).size === 0) {
+      try {
+        await geminiKhmerTtsToWav(text, requestedVoice, outWav, apiKeys);
+      } catch {
+        const outMp3 = path.join(TTS_DIR, `${hash}.mp3`);
+        await runCmd("edge-tts", [
           "--voice",
-          voice,
+          speaker.edgeVoice,
           "--rate",
           rate,
           "--text",
-          text,
+          cleanDialogueLine(text),
           "--write-media",
           outMp3,
         ]);
-        let stderr = "";
-        p.stderr.on("data", (d) => {
-          stderr += d.toString();
-        });
-        p.on("error", reject);
-        p.on("close", (code) => {
-          if (code === 0) resolve();
-          else reject(new Error(stderr || `edge-tts exit ${code}`));
-        });
-      });
+        await runCmd("ffmpeg", [
+          "-y",
+          "-i",
+          outMp3,
+          "-ar",
+          "48000",
+          "-ac",
+          "2",
+          outWav,
+        ]);
+        await fsp.unlink(outMp3).catch(() => {});
+      }
     }
 
-    res.setHeader("Content-Type", "audio/mpeg");
-    res.sendFile(outMp3);
+    res.setHeader("Content-Type", "audio/wav");
+    res.sendFile(outWav);
   } catch (err) {
     res.status(503).json({
       ok: false,
@@ -255,237 +664,13 @@ app.post("/api/tts", async (req, res) => {
     });
   }
 });
-const BATCH_DIR = path.join(WORK_DIR, "batches");
-fs.mkdirSync(BATCH_DIR, { recursive: true });
-
-const BATCH_JOBS = new Map();
-const GEMINI_TTS_MODEL = (
-  process.env.GEMINI_TTS_MODEL || "gemini-3.8-flash-tts"
-).trim();
-const MALE_VOICE = (process.env.KM_MALE_VOICE || "Charon").trim();
-const FEMALE_VOICE = (process.env.KM_FEMALE_VOICE || "Aoede").trim();
-
-function detectKhmerSpeaker(text) {
-  const s = String(text || "").trim();
-  if (/^\[?(M|MALE|ប្រុស)\]?[:\-\s]/i.test(s) || /(លោក|ថៅកែ|បងប្រុស|ពូ|តា|មេបញ្ជាការ)/.test(s)) {
-    return { speaker: "Male", voice: MALE_VOICE };
-  }
-  if (/^\[?(F|FEMALE|ស្រី)\]?[:\-\s]/i.test(s) || /(បងស្រី|មីង|អ្នកនាង|កញ្ញា|អូនស្រី)/.test(s)) {
-    return { speaker: "Female", voice: FEMALE_VOICE };
-  }
-  return { speaker: "Female", voice: FEMALE_VOICE };
-}
-
-function cleanDialogueLine(text) {
-  return stripChinese(String(text || ""))
-    .replace(/^\[?(M|F|MALE|FEMALE|ប្រុស|ស្រី)\]?[:\-\s]+/i, "")
-    .trim();
-}
-
-async function geminiKhmerTtsToWav(text, voiceName, outWav, apiKeys = []) {
-  const cleanText = cleanDialogueLine(text);
-  if (!cleanText) throw new Error("Empty Khmer text");
-
-  const keys = mergeKeys(apiKeys);
-  if (!keys.length) throw new Error("Missing Gemini API keys");
-
-  const prompt = [
-    "Read the following Khmer text naturally with clear emotion and native pacing.",
-    "Do not add any intro, outro, translation, or English words:",
-    cleanText,
-  ].join("\n");
-
-  let lastErr = null;
-  for (const key of keys) {
-    try {
-      const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
-        GEMINI_TTS_MODEL
-      )}:generateContent?key=${encodeURIComponent(key)}`;
-
-      const res = await fetch(url, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          contents: [{ role: "user", parts: [{ text: prompt }] }],
-          generationConfig: {
-            responseModalities: ["AUDIO"],
-            speechConfig: {
-              languageCode: "km-KH",
-              voiceConfig: {
-                prebuiltVoiceConfig: { voiceName },
-              },
-            },
-          },
-        }),
-      });
-
-      const data = await res.json();
-      if (!res.ok) {
-        throw new Error(data?.error?.message || `TTS HTTP ${res.status}`);
-      }
-
-      const part = data?.candidates?.[0]?.content?.parts?.find(
-        (p) => p?.inlineData?.data
-      );
-      if (!part?.inlineData?.data) {
-        throw new Error("No audio inlineData returned");
-      }
-
-      const mime = String(part.inlineData.mimeType || "");
-      const buf = Buffer.from(part.inlineData.data, "base64");
-
-      if (mime.includes("wav")) {
-        await fsp.writeFile(outWav, buf);
-      } else {
-        const rawPath = `${outWav}.pcm`;
-        await fsp.writeFile(rawPath, buf);
-        await runCmd("ffmpeg", [
-          "-y",
-          "-f", "s16le",
-          "-ar", "24000",
-          "-ac", "1",
-          "-i", rawPath,
-          "-ar", "48000",
-          "-ac", "2",
-          outWav,
-        ]);
-        await fsp.unlink(rawPath).catch(() => {});
-      }
-
-      return outWav;
-    } catch (err) {
-      lastErr = err;
-    }
-  }
-
-  throw lastErr || new Error("Gemini TTS failed");
-}
-
-function runCmd(cmd, args) {
-  return new Promise((resolve, reject) => {
-    const p = spawn(cmd, args);
-    let stderr = "";
-    let stdout = "";
-    p.stdout.on("data", (d) => (stdout += d.toString()));
-    p.stderr.on("data", (d) => (stderr += d.toString()));
-    p.on("error", reject);
-    p.on("close", (code) => {
-      if (code === 0) resolve({ stdout, stderr });
-      else reject(new Error(stderr || `${cmd} exited with ${code}`));
-    });
-  });
-}
-
-function build916Filter(mode = "blur") {
-  if (mode === "crop") {
-    return "crop=ih*(9/16):ih:(iw-ih*(9/16))/2:0,scale=1080:1920,setsar=1";
-  }
-  // រក្សាវីដេអូដើមពេញ 9:16 ដោយមានផ្ទៃ Blur នៅលើ/ក្រោម
-  return [
-    "[0:v]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,boxblur=20:5[bg]",
-    "[0:v]scale=1080:1920:force_original_aspect_ratio=decrease[fg]",
-    "[bg][fg]overlay=(W-w)/2:(H-h)/2,setsar=1",
-  ].join(";");
-}
-
-async function findUploadedFile(fileId) {
-  const cleanId = safeSegment(fileId);
-  if (!cleanId) return null;
-  const entries = await fsp.readdir(UPLOAD_DIR);
-  const match = entries.find(
-    (f) => path.parse(f).name === cleanId || f === cleanId
-  );
-  return match ? path.join(UPLOAD_DIR, match) : null;
-}
-
-async function transcribeChunkToKhmerSrt(chunkPath, apiKeys) {
-  const stat = await fsp.stat(chunkPath);
-  const sys =
-    "You are a professional Khmer video translator. Output 100% natural Khmer SRT only. Zero Chinese, zero Pinyin, zero English explanations.";
-
-  // ប្រសិនបើ chunk តូចជាង 18MB ផ្ញើវីដេអូផ្ទាល់ តែបើធំជាង ស្រង់សំឡេង MP3 ជំនួស
-  if (stat.size <= 18 * 1024 * 1024) {
-    const b64 = (await fsp.readFile(chunkPath)).toString("base64");
-    return callGeminiWithKeys(
-      [
-        { inlineData: { mimeType: "video/mp4", data: b64 } },
-        { text: "Transcribe and translate to 100% natural Khmer SRT. Return ONLY raw SRT." },
-      ],
-      apiKeys,
-      sys
-    );
-  }
-
-  const audioPath = `${chunkPath}.mp3`;
-  await runCmd("ffmpeg", [
-    "-y",
-    "-i",
-    chunkPath,
-    "-vn",
-    "-ac",
-    "1",
-    "-ar",
-    "16000",
-    "-b:a",
-    "48k",
-    audioPath,
-  ]);
-  const b64Audio = (await fsp.readFile(audioPath)).toString("base64");
-  await fsp.unlink(audioPath).catch(() => {});
-
-  return callGeminiWithKeys(
-    [
-      { inlineData: { mimeType: "audio/mp3", data: b64Audio } },
-      { text: "Transcribe and translate this audio into 100% natural Khmer SRT. Return ONLY raw SRT." },
-    ],
-    apiKeys,
-    sys
-  );
-}
-
-function srtToPlainKhmerText(srt) {
-  return String(srt || "")
-    .split(/\r?\n/)
-    .filter((line) => {
-      const t = line.trim();
-      if (!t) return false;
-      if (/^\d+$/.test(t)) return false;
-      if (/\d{2}:\d{2}:\d{2}[,.]\d{3}\s*-->\s*\d{2}:\d{2}:\d{2}[,.]\d{3}/.test(t)) {
-        return false;
-      }
-      return true;
-    })
-    .join(" ")
-    .replace(/\s+/g, " ")
-    .trim();
-}
-
-async function generateKhmerVoiceover(text, voice = "km-KH-SreymomNeural", rate = "+0%", outMp3) {
-  if (!text) return false;
-  try {
-    await runCmd("edge-tts", [
-      "--voice",
-      safeSegment(voice) || "km-KH-SreymomNeural",
-      "--rate",
-      rate,
-      "--text",
-      text,
-      "--write-media",
-      outMp3,
-    ]);
-    return fs.existsSync(outMp3);
-  } catch {
-    return false;
-  }
-}
 
 app.post("/api/process-km-batch", async (req, res) => {
   try {
     const {
       fileId,
-      segmentMinutes = 5, // 5 ឬ 10 នាទី
-      frameMode = "blur", // "blur" | "crop"
-      voice = "km-KH-SreymomNeural",
+      segmentMinutes = 5,
+      frameMode = "blur",
       rate = "+0%",
       apiKeys = [],
     } = req.body || {};
@@ -512,7 +697,6 @@ app.post("/api/process-km-batch", async (req, res) => {
     };
     BATCH_JOBS.set(jobId, job);
 
-    // ដំណើរការផ្ទៃខាងក្រោយ ដើម្បីកុំឱ្យ timeout
     (async () => {
       try {
         const pattern = path.join(chunksDir, "part_%03d.mp4");
@@ -525,16 +709,13 @@ app.post("/api/process-km-batch", async (req, res) => {
                 srcPath,
                 "-vf",
                 filter,
+                "-an", // បិទសំឡេងដើម ១០០%
                 "-c:v",
                 "libx264",
                 "-crf",
                 "20",
                 "-preset",
                 "veryfast",
-                "-c:a",
-                "aac",
-                "-b:a",
-                "160k",
                 "-f",
                 "segment",
                 "-segment_time",
@@ -549,16 +730,13 @@ app.post("/api/process-km-batch", async (req, res) => {
                 srcPath,
                 "-filter_complex",
                 filter,
+                "-an", // បិទសំឡេងដើម ១០០%
                 "-c:v",
                 "libx264",
                 "-crf",
                 "20",
                 "-preset",
                 "veryfast",
-                "-c:a",
-                "aac",
-                "-b:a",
-                "160k",
                 "-f",
                 "segment",
                 "-segment_time",
@@ -577,18 +755,39 @@ app.post("/api/process-km-batch", async (req, res) => {
         job.status = "translating";
         for (let i = 0; i < files.length; i++) {
           const fname = files[i];
+          const baseName = path.parse(fname).name;
           const chunkPath = path.join(chunksDir, fname);
-          const srtText = await transcribeChunkToKhmerSrt(chunkPath, apiKeys);
-          const plainKh = srtToPlainKhmerText(srtText);
-          const audioFile = path.join(jobDir, `${path.parse(fname).name}.mp3`);
-          const hasAudio = await generateKhmerVoiceover(plainKh, voice, rate, audioFile);
+          const partWorkDir = path.join(jobDir, baseName);
+          await fsp.mkdir(partWorkDir, { recursive: true });
+
+          const srtText = await transcribeChunkToKhmerSrt(srcPath, apiKeys).catch(
+            () => transcribeChunkToKhmerSrt(chunkPath, apiKeys)
+          );
+
+          const mergedWav = await generateKhmerVoiceoverFromSrt(
+            srtText,
+            partWorkDir,
+            rate,
+            apiKeys
+          );
+
+          let hasVideo = false;
+          const finalMp4 = path.join(jobDir, `${baseName}_km.mp4`);
+          if (mergedWav) {
+            await mergeVideoWithKhmerAudioOnly(chunkPath, mergedWav, finalMp4);
+            hasVideo = true;
+          }
 
           job.chunks.push({
             index: i + 1,
             file: fname,
             srtText,
-            hasKhmerAudio: hasAudio,
-            audioUrl: hasAudio ? `/api/batch/${jobId}/audio/${path.parse(fname).name}` : null,
+            hasKhmerAudio: Boolean(mergedWav),
+            audioUrl: mergedWav
+              ? `/api/batch/${jobId}/audio/${baseName}`
+              : null,
+            hasKhmerVideo: hasVideo,
+            videoUrl: hasVideo ? `/api/batch/${jobId}/video/${baseName}` : null,
           });
         }
 
@@ -599,7 +798,12 @@ app.post("/api/process-km-batch", async (req, res) => {
       }
     })();
 
-    res.json({ ok: true, jobId, segmentMinutes: mins, frameMode: job.frameMode });
+    res.json({
+      ok: true,
+      jobId,
+      segmentMinutes: mins,
+      frameMode: job.frameMode,
+    });
   } catch (err) {
     res.status(500).json({ ok: false, error: err.message });
   }
@@ -614,12 +818,23 @@ app.get("/api/batch/:jobId", (req, res) => {
 app.get("/api/batch/:jobId/audio/:partName", (req, res) => {
   const jobId = safeSegment(req.params.jobId);
   const partName = safeSegment(req.params.partName);
-  const audioPath = path.join(BATCH_DIR, jobId, `${partName}.mp3`);
+  const audioPath = path.join(BATCH_DIR, jobId, partName, "khmer_dub_full.wav");
   if (!fs.existsSync(audioPath)) {
     return res.status(404).json({ ok: false, error: "រកមិនឃើញសំឡេងខ្មែរ" });
   }
-  res.setHeader("Content-Type", "audio/mpeg");
+  res.setHeader("Content-Type", "audio/wav");
   res.sendFile(audioPath);
+});
+
+app.get("/api/batch/:jobId/video/:partName", (req, res) => {
+  const jobId = safeSegment(req.params.jobId);
+  const partName = safeSegment(req.params.partName);
+  const videoPath = path.join(BATCH_DIR, jobId, `${partName}_km.mp4`);
+  if (!fs.existsSync(videoPath)) {
+    return res.status(404).json({ ok: false, error: "រកមិនឃើញវីដេអូខ្មែរ" });
+  }
+  res.setHeader("Content-Type", "video/mp4");
+  res.sendFile(videoPath);
 });
 
 app.get("*", (_req, res) => {
