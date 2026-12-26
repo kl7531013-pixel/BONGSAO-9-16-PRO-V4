@@ -255,6 +255,271 @@ app.post("/api/tts", async (req, res) => {
     });
   }
 });
+const BATCH_DIR = path.join(WORK_DIR, "batches");
+fs.mkdirSync(BATCH_DIR, { recursive: true });
+
+const BATCH_JOBS = new Map();
+
+function runCmd(cmd, args) {
+  return new Promise((resolve, reject) => {
+    const p = spawn(cmd, args);
+    let stderr = "";
+    let stdout = "";
+    p.stdout.on("data", (d) => (stdout += d.toString()));
+    p.stderr.on("data", (d) => (stderr += d.toString()));
+    p.on("error", reject);
+    p.on("close", (code) => {
+      if (code === 0) resolve({ stdout, stderr });
+      else reject(new Error(stderr || `${cmd} exited with ${code}`));
+    });
+  });
+}
+
+function build916Filter(mode = "blur") {
+  if (mode === "crop") {
+    return "crop=ih*(9/16):ih:(iw-ih*(9/16))/2:0,scale=1080:1920,setsar=1";
+  }
+  // រក្សាវីដេអូដើមពេញ 9:16 ដោយមានផ្ទៃ Blur នៅលើ/ក្រោម
+  return [
+    "[0:v]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,boxblur=20:5[bg]",
+    "[0:v]scale=1080:1920:force_original_aspect_ratio=decrease[fg]",
+    "[bg][fg]overlay=(W-w)/2:(H-h)/2,setsar=1",
+  ].join(";");
+}
+
+async function findUploadedFile(fileId) {
+  const cleanId = safeSegment(fileId);
+  if (!cleanId) return null;
+  const entries = await fsp.readdir(UPLOAD_DIR);
+  const match = entries.find(
+    (f) => path.parse(f).name === cleanId || f === cleanId
+  );
+  return match ? path.join(UPLOAD_DIR, match) : null;
+}
+
+async function transcribeChunkToKhmerSrt(chunkPath, apiKeys) {
+  const stat = await fsp.stat(chunkPath);
+  const sys =
+    "You are a professional Khmer video translator. Output 100% natural Khmer SRT only. Zero Chinese, zero Pinyin, zero English explanations.";
+
+  // ប្រសិនបើ chunk តូចជាង 18MB ផ្ញើវីដេអូផ្ទាល់ តែបើធំជាង ស្រង់សំឡេង MP3 ជំនួស
+  if (stat.size <= 18 * 1024 * 1024) {
+    const b64 = (await fsp.readFile(chunkPath)).toString("base64");
+    return callGeminiWithKeys(
+      [
+        { inlineData: { mimeType: "video/mp4", data: b64 } },
+        { text: "Transcribe and translate to 100% natural Khmer SRT. Return ONLY raw SRT." },
+      ],
+      apiKeys,
+      sys
+    );
+  }
+
+  const audioPath = `${chunkPath}.mp3`;
+  await runCmd("ffmpeg", [
+    "-y",
+    "-i",
+    chunkPath,
+    "-vn",
+    "-ac",
+    "1",
+    "-ar",
+    "16000",
+    "-b:a",
+    "48k",
+    audioPath,
+  ]);
+  const b64Audio = (await fsp.readFile(audioPath)).toString("base64");
+  await fsp.unlink(audioPath).catch(() => {});
+
+  return callGeminiWithKeys(
+    [
+      { inlineData: { mimeType: "audio/mp3", data: b64Audio } },
+      { text: "Transcribe and translate this audio into 100% natural Khmer SRT. Return ONLY raw SRT." },
+    ],
+    apiKeys,
+    sys
+  );
+}
+
+function srtToPlainKhmerText(srt) {
+  return String(srt || "")
+    .split(/\r?\n/)
+    .filter((line) => {
+      const t = line.trim();
+      if (!t) return false;
+      if (/^\d+$/.test(t)) return false;
+      if (/\d{2}:\d{2}:\d{2}[,.]\d{3}\s*-->\s*\d{2}:\d{2}:\d{2}[,.]\d{3}/.test(t)) {
+        return false;
+      }
+      return true;
+    })
+    .join(" ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+async function generateKhmerVoiceover(text, voice = "km-KH-SreymomNeural", rate = "+0%", outMp3) {
+  if (!text) return false;
+  try {
+    await runCmd("edge-tts", [
+      "--voice",
+      safeSegment(voice) || "km-KH-SreymomNeural",
+      "--rate",
+      rate,
+      "--text",
+      text,
+      "--write-media",
+      outMp3,
+    ]);
+    return fs.existsSync(outMp3);
+  } catch {
+    return false;
+  }
+}
+
+app.post("/api/process-km-batch", async (req, res) => {
+  try {
+    const {
+      fileId,
+      segmentMinutes = 5, // 5 ឬ 10 នាទី
+      frameMode = "blur", // "blur" | "crop"
+      voice = "km-KH-SreymomNeural",
+      rate = "+0%",
+      apiKeys = [],
+    } = req.body || {};
+
+    const srcPath = await findUploadedFile(fileId);
+    if (!srcPath) {
+      return res.status(404).json({ ok: false, error: "រកមិនឃើញវីដេអូដើម" });
+    }
+
+    const mins = Number(segmentMinutes) === 10 ? 10 : 5;
+    const segSec = mins * 60;
+    const jobId = crypto.randomUUID();
+    const jobDir = path.join(BATCH_DIR, jobId);
+    const chunksDir = path.join(jobDir, "chunks");
+    await fsp.mkdir(chunksDir, { recursive: true });
+
+    const job = {
+      jobId,
+      status: "splitting",
+      segmentMinutes: mins,
+      frameMode: frameMode === "crop" ? "crop" : "blur",
+      chunks: [],
+      error: null,
+    };
+    BATCH_JOBS.set(jobId, job);
+
+    // ដំណើរការផ្ទៃខាងក្រោយ ដើម្បីកុំឱ្យ timeout
+    (async () => {
+      try {
+        const pattern = path.join(chunksDir, "part_%03d.mp4");
+        const filter = build916Filter(job.frameMode);
+        const ffmpegArgs =
+          job.frameMode === "crop"
+            ? [
+                "-y",
+                "-i",
+                srcPath,
+                "-vf",
+                filter,
+                "-c:v",
+                "libx264",
+                "-crf",
+                "20",
+                "-preset",
+                "veryfast",
+                "-c:a",
+                "aac",
+                "-b:a",
+                "160k",
+                "-f",
+                "segment",
+                "-segment_time",
+                String(segSec),
+                "-reset_timestamps",
+                "1",
+                pattern,
+              ]
+            : [
+                "-y",
+                "-i",
+                srcPath,
+                "-filter_complex",
+                filter,
+                "-c:v",
+                "libx264",
+                "-crf",
+                "20",
+                "-preset",
+                "veryfast",
+                "-c:a",
+                "aac",
+                "-b:a",
+                "160k",
+                "-f",
+                "segment",
+                "-segment_time",
+                String(segSec),
+                "-reset_timestamps",
+                "1",
+                pattern,
+              ];
+
+        await runCmd("ffmpeg", ffmpegArgs);
+
+        const files = (await fsp.readdir(chunksDir))
+          .filter((f) => f.endsWith(".mp4"))
+          .sort();
+
+        job.status = "translating";
+        for (let i = 0; i < files.length; i++) {
+          const fname = files[i];
+          const chunkPath = path.join(chunksDir, fname);
+          const srtText = await transcribeChunkToKhmerSrt(chunkPath, apiKeys);
+          const plainKh = srtToPlainKhmerText(srtText);
+          const audioFile = path.join(jobDir, `${path.parse(fname).name}.mp3`);
+          const hasAudio = await generateKhmerVoiceover(plainKh, voice, rate, audioFile);
+
+          job.chunks.push({
+            index: i + 1,
+            file: fname,
+            srtText,
+            hasKhmerAudio: hasAudio,
+            audioUrl: hasAudio ? `/api/batch/${jobId}/audio/${path.parse(fname).name}` : null,
+          });
+        }
+
+        job.status = "done";
+      } catch (err) {
+        job.status = "error";
+        job.error = err.message;
+      }
+    })();
+
+    res.json({ ok: true, jobId, segmentMinutes: mins, frameMode: job.frameMode });
+  } catch (err) {
+    res.status(500).json({ ok: false, error: err.message });
+  }
+});
+
+app.get("/api/batch/:jobId", (req, res) => {
+  const job = BATCH_JOBS.get(safeSegment(req.params.jobId));
+  if (!job) return res.status(404).json({ ok: false, error: "រកមិនឃើញ job" });
+  res.json({ ok: true, job });
+});
+
+app.get("/api/batch/:jobId/audio/:partName", (req, res) => {
+  const jobId = safeSegment(req.params.jobId);
+  const partName = safeSegment(req.params.partName);
+  const audioPath = path.join(BATCH_DIR, jobId, `${partName}.mp3`);
+  if (!fs.existsSync(audioPath)) {
+    return res.status(404).json({ ok: false, error: "រកមិនឃើញសំឡេងខ្មែរ" });
+  }
+  res.setHeader("Content-Type", "audio/mpeg");
+  res.sendFile(audioPath);
+});
 
 app.get("*", (_req, res) => {
   const indexPath = path.join(PUBLIC_DIR, "index.html");
