@@ -1,5 +1,8 @@
 const AudioCtx = window.AudioContext || window.webkitAudioContext;
 const audioCtx = AudioCtx ? new AudioCtx() : null;
+if (audioCtx && audioCtx.state === "suspended") {
+  await audioCtx.resume().catch(() => {});
+}
 const dest = audioCtx ? audioCtx.createMediaStreamDestination() : null;
 
 // សំឡេងវីដេអូដើម (បន្ថយតិចដើម្បីកុំឱ្យកប់ TTS)
