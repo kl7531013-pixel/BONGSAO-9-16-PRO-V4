@@ -1,19 +1,20 @@
 /* =========================================
    BONGSAO 9:16 PRO V4.1
-   COMPLETE APP.JS
-   VIDEO + GEMINI TRANSCRIBE/SRT + BLUR + MP4
+   COMPLETE APP.JS (BATCH + VOICE + BLUR)
 ========================================= */
 
 (() => {
   "use strict";
 
-  const $ = id => document.getElementById(id);
+  const $ = (id) => document.getElementById(id);
 
   const API_DEFAULT = "https://bongsao-9-16-pro-v4.onrender.com";
 
   let videoFile = null;
   let videoFileId = null;
   let videoURL = null;
+  let currentJobId = null;
+  let currentJob = null;
   let currentDownloadURL = null;
   let controller = null;
   let stopped = false;
@@ -25,7 +26,7 @@
     blurY: 88,
     blurWidth: 80,
     blurHeight: 12,
-    blurAmount: 10
+    blurAmount: 10,
   };
 
   const box = $("blurBox");
@@ -33,18 +34,47 @@
   const video = $("videoPreview");
 
   function setStatus(message) {
-    $("jobStatus").textContent = message;
+    if ($("jobStatus")) $("jobStatus").textContent = message;
   }
 
   function setProgress(value, message) {
     const n = Math.max(0, Math.min(100, value));
-    $("progress").value = n;
-    $("progressText").textContent = Math.round(n) + "%";
+    if ($("progress")) $("progress").value = n;
+    if ($("progressText")) $("progressText").textContent = Math.round(n) + "%";
     if (message) setStatus(message);
   }
 
   function backend() {
-    return ($("backendUrl").value.trim() || API_DEFAULT).replace(/\/+$/, "");
+    const raw = $("backendUrl")?.value?.trim() || API_DEFAULT;
+    return raw.replace(/\/+$/, "");
+  }
+
+  function getApiKeys() {
+    const el = $("geminiApiKeys") || $("apiKeys");
+    if (!el || !el.value) return [];
+    return el.value
+      .split(/[\n,]+/)
+      .map((k) => k.trim())
+      .filter(Boolean)
+      .slice(0, 7);
+  }
+
+  function getVoiceMode() {
+    const el = $("voiceMode") || $("audioMode");
+    const v = String(el?.value || "auto").toLowerCase();
+    if (v === "human" || v === "ai" || v === "auto") return v;
+    return "auto";
+  }
+
+  function getFrameMode() {
+    const el = $("frameMode");
+    return el?.value === "crop" ? "crop" : "blur";
+  }
+
+  function getSegmentMinutes() {
+    const raw = Number($("segmentMinutes")?.value || $("chunkDuration")?.value || 5);
+    if (raw >= 10) return 10;
+    return 5;
   }
 
   function simpleHash(str) {
@@ -58,7 +88,7 @@
   async function api(path, options = {}) {
     const response = await fetch(backend() + path, {
       ...options,
-      signal: controller ? controller.signal : undefined
+      signal: controller ? controller.signal : undefined,
     });
 
     const data = await response.json().catch(() => ({}));
@@ -73,9 +103,9 @@
   }
 
   function showError(error) {
-    let message = error.message || "Unknown Error";
-    if (error.details) {
-      message += "\n\nFFmpeg Details:\n" + error.details;
+    let message = error?.message || "Unknown Error";
+    if (error?.details) {
+      message += "\n\nDetails:\n" + error.details;
     }
     setStatus("បរាជ័យ: " + message);
     console.error(error);
@@ -85,10 +115,12 @@
      SAVE SETTINGS
   ===================================== */
 
-  $("backendUrl").value =
-    localStorage.getItem("bongsaoBackend") || API_DEFAULT;
+  if ($("backendUrl")) {
+    $("backendUrl").value =
+      localStorage.getItem("bongsaoBackend") || API_DEFAULT;
+  }
 
-  $("saveSettings").addEventListener("click", () => {
+  $("saveSettings")?.addEventListener("click", () => {
     localStorage.setItem("bongsaoBackend", backend());
     setStatus("បានរក្សាទុក Settings រួចរាល់");
   });
@@ -97,8 +129,8 @@
      VIDEO PREVIEW
   ===================================== */
 
-  $("videoFile").addEventListener("change", event => {
-    const file = event.target.files[0];
+  $("videoFile")?.addEventListener("change", (event) => {
+    const file = event.target.files?.[0];
     if (!file) return;
 
     if (!file.type.startsWith("video/")) {
@@ -108,49 +140,54 @@
 
     videoFile = file;
     videoFileId = null;
+    currentJobId = null;
+    currentJob = null;
     lastTranslatedSourceHash = "";
 
     if (videoURL) URL.revokeObjectURL(videoURL);
     videoURL = URL.createObjectURL(file);
 
-    video.src = videoURL;
-    video.load();
+    if (video) {
+      video.src = videoURL;
+      video.load();
+      video.onloadedmetadata = () => {
+        updateChunkCount();
+        setStatus("Video រួចរាល់: " + video.duration.toFixed(1) + " វិនាទី");
+      };
+    }
 
-    $("chunkCount").textContent = "0";
+    if ($("chunkCount")) $("chunkCount").textContent = "0";
     setStatus("បានជ្រើសរើសវីដេអូ: " + file.name);
-
-    video.onloadedmetadata = () => {
-      updateChunkCount();
-      setStatus("Video រួចរាល់: " + video.duration.toFixed(1) + " វិនាទី");
-    };
   });
 
-  $("backOne").addEventListener("click", () => {
-    if (!video.duration) return;
+  $("backOne")?.addEventListener("click", () => {
+    if (!video?.duration) return;
     video.currentTime = Math.max(0, video.currentTime - 1);
   });
 
-  $("forwardOne").addEventListener("click", () => {
-    if (!video.duration) return;
+  $("forwardOne")?.addEventListener("click", () => {
+    if (!video?.duration) return;
     video.currentTime = Math.min(video.duration, video.currentTime + 1);
   });
 
-  $("playPause").addEventListener("click", () => {
-    if (!video.src) return;
+  $("playPause")?.addEventListener("click", () => {
+    if (!video?.src) return;
     if (video.paused) video.play().catch(console.error);
     else video.pause();
   });
 
   function updateChunkCount() {
-    if (!video.duration || !Number.isFinite(video.duration)) {
+    if (!$("chunkCount")) return;
+    if (!video?.duration || !Number.isFinite(video.duration)) {
       $("chunkCount").textContent = "0";
       return;
     }
-    const duration = Math.max(10, Number($("chunkDuration").value) || 60);
-    $("chunkCount").textContent = Math.ceil(video.duration / duration);
+    const sec = getSegmentMinutes() * 60;
+    $("chunkCount").textContent = String(Math.ceil(video.duration / sec));
   }
 
-  $("chunkDuration").addEventListener("input", updateChunkCount);
+  $("chunkDuration")?.addEventListener("input", updateChunkCount);
+  $("segmentMinutes")?.addEventListener("change", updateChunkCount);
 
   /* =====================================
      MANUAL BLUR
@@ -158,16 +195,16 @@
 
   if (box && preview) {
     function readBlur() {
-      const x = Number($("blurX").value);
-      const y = Number($("blurY").value);
-      const w = Number($("blurWidth").value);
-      const h = Number($("blurHeight").value);
+      const x = Number($("blurX")?.value ?? defaults.blurX);
+      const y = Number($("blurY")?.value ?? defaults.blurY);
+      const w = Number($("blurWidth")?.value ?? defaults.blurWidth);
+      const h = Number($("blurHeight")?.value ?? defaults.blurHeight);
 
       return {
         x,
         y,
         width: Math.min(w, 100 - x),
-        height: Math.min(h, 100 - y)
+        height: Math.min(h, 100 - y),
       };
     }
 
@@ -179,14 +216,14 @@
       box.style.width = b.width + "%";
       box.style.height = b.height + "%";
 
-      blurIds.forEach(id => {
+      blurIds.forEach((id) => {
         const output = $(id + "Value");
-        if (output) {
+        if (output && $(id)) {
           output.textContent = $(id).value + (id === "blurAmount" ? "" : "%");
         }
       });
 
-      const enabled = $("blurEnabled").checked;
+      const enabled = $("blurEnabled")?.checked ?? true;
       box.style.display = enabled ? "block" : "none";
 
       window.BONGSAO_BLUR = {
@@ -195,18 +232,18 @@
         y: b.y / 100,
         width: b.width / 100,
         height: b.height / 100,
-        amount: Number($("blurAmount").value)
+        amount: Number($("blurAmount")?.value ?? defaults.blurAmount),
       };
     }
 
-    blurIds.forEach(id => $(id).addEventListener("input", updateBlur));
-    $("blurEnabled").addEventListener("change", updateBlur);
+    blurIds.forEach((id) => $(id)?.addEventListener("input", updateBlur));
+    $("blurEnabled")?.addEventListener("change", updateBlur);
 
-    $("blurReset").addEventListener("click", () => {
+    $("blurReset")?.addEventListener("click", () => {
       Object.entries(defaults).forEach(([id, value]) => {
-        $(id).value = value;
+        if ($(id)) $(id).value = value;
       });
-      $("blurEnabled").checked = true;
+      if ($("blurEnabled")) $("blurEnabled").checked = true;
       updateBlur();
     });
 
@@ -216,8 +253,8 @@
     let initial = null;
     let activePointer = null;
 
-    box.addEventListener("pointerdown", event => {
-      if (!$("blurEnabled").checked) return;
+    box.addEventListener("pointerdown", (event) => {
+      if (!($("blurEnabled")?.checked ?? true)) return;
       event.preventDefault();
       event.stopPropagation();
 
@@ -230,7 +267,7 @@
       initial = readBlur();
     });
 
-    box.addEventListener("pointermove", event => {
+    box.addEventListener("pointermove", (event) => {
       if (!mode || !initial || event.pointerId !== activePointer) return;
       const rect = preview.getBoundingClientRect();
       if (!rect.width || !rect.height) return;
@@ -276,11 +313,11 @@
   }
 
   /* =====================================
-     SRT FILE & AI ACTIONS
+     SRT & TTS ACTIONS
   ===================================== */
 
-  $("srtFile").addEventListener("change", async event => {
-    const file = event.target.files[0];
+  $("srtFile")?.addEventListener("change", async (event) => {
+    const file = event.target.files?.[0];
     if (!file) return;
     try {
       $("srtText").value = await file.text();
@@ -291,14 +328,14 @@
     }
   });
 
-  $("downloadSrt").addEventListener("click", () => {
-    const text = $("srtText").value.trim();
+  $("downloadSrt")?.addEventListener("click", () => {
+    const text = $("srtText")?.value?.trim() || "";
     if (!text) {
       setStatus("មិនមានអត្ថបទ SRT សម្រាប់ទាញយកទេ");
       return;
     }
     const blob = new Blob(["\uFEFF" + text], {
-      type: "text/plain;charset=utf-8"
+      type: "text/plain;charset=utf-8",
     });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
@@ -320,35 +357,32 @@
     if (!result.file?.id) throw new Error("Upload មិនបានបញ្ជូន File ID");
 
     videoFileId = result.file.id;
-    setProgress(25, "Upload វីដេអូជោគជ័យ");
+    setProgress(20, "Upload វីដេអូជោគជ័យ");
     return videoFileId;
   }
 
   async function translateSrt(force = false) {
-    const source = $("srtText").value.trim();
+    const source = $("srtText")?.value?.trim() || "";
     if (!source) return "";
 
-    const hash = simpleHash(source + "|" + $("targetLanguage").value);
-    if (!force && hash === lastTranslatedSourceHash) {
-      return source;
-    }
+    const lang = $("targetLanguage")?.value || "Khmer";
+    const hash = simpleHash(source + "|" + lang);
+    if (!force && hash === lastTranslatedSourceHash) return source;
 
-    setProgress(35, "Gemini កំពុងបកប្រែ SRT...");
+    setProgress(30, "Gemini កំពុងបកប្រែ SRT ទៅជាភាសាខ្មែរ...");
     const result = await api("/api/translate-srt", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         srtText: source,
-        targetLang: $("targetLanguage").value || "Khmer"
-      })
+        apiKeys: getApiKeys(),
+      }),
     });
 
     if (!result.srtText) throw new Error("Gemini មិនបានបញ្ជូន SRT");
 
     $("srtText").value = result.srtText;
-    lastTranslatedSourceHash = simpleHash(
-      result.srtText.trim() + "|" + $("targetLanguage").value
-    );
+    lastTranslatedSourceHash = simpleHash(result.srtText.trim() + "|" + lang);
     return result.srtText;
   }
 
@@ -368,19 +402,19 @@
     controller = new AbortController();
     try {
       const fileId = await uploadVideo();
-      setProgress(40, "Gemini កំពុងស្តាប់សំឡេង និងបង្កើត SRT...");
+      setProgress(35, "Gemini កំពុងស្តាប់សំឡេង និងបង្កើត SRT ខ្មែរ...");
       const result = await api("/api/transcribe-translate", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           fileId,
-          targetLang: $("targetLanguage").value || "Khmer"
-        })
+          apiKeys: getApiKeys(),
+        }),
       });
       if (!result.srtText) throw new Error("មិនបានបង្កើត SRT");
       $("srtText").value = result.srtText;
       lastTranslatedSourceHash = simpleHash(
-        result.srtText.trim() + "|" + $("targetLanguage").value
+        result.srtText.trim() + "|" + ($("targetLanguage")?.value || "Khmer")
       );
       setProgress(60, "បង្កើត SRT ខ្មែររួចរាល់");
     } catch (err) {
@@ -394,28 +428,175 @@
      CHECK SERVER
   ===================================== */
 
-  $("checkServer").addEventListener("click", async () => {
-    $("serverStatus").textContent = "កំពុងពិនិត្យ Server...";
+  $("checkServer")?.addEventListener("click", async () => {
+    if ($("serverStatus")) $("serverStatus").textContent = "កំពុងពិនិត្យ Server...";
     try {
-      const response = await fetch(backend() + "/health");
+      const response = await fetch(backend() + "/api/health");
       const data = await response.json();
       if (!response.ok || !data.ok) throw new Error("Server មិនទាន់ដំណើរការ");
 
-      $("serverStatus").textContent =
-        "Server ដំណើរការ: " +
-        data.service +
-        " | Keys: " +
-        data.geminiKeysConfigured +
-        " | FFmpeg: " +
-        (data.ffmpegReady ? "OK" : "NO");
+      if ($("serverStatus")) {
+        $("serverStatus").textContent =
+          "Server ដំណើរការ: " +
+          data.model +
+          " | TTS: " +
+          data.ttsModel +
+          " | EnvKeys: " +
+          data.envKeysCount;
+      }
     } catch (error) {
-      $("serverStatus").textContent = "Server Error: " + error.message;
+      if ($("serverStatus")) {
+        $("serverStatus").textContent = "Server Error: " + error.message;
+      }
     }
   });
 
   /* =====================================
-     PROCESS VIDEO
+     BATCH RENDERING & RENDER-MP4
   ===================================== */
+
+  function renderBatchList(job) {
+    currentJob = job;
+    const container = $("batchParts") || $("partsList");
+    const chunks = Array.isArray(job?.chunks) ? job.chunks : [];
+
+    const firstReady = chunks.find((c) => c.hasKhmerVideo && c.videoUrl);
+    if (firstReady && $("downloadMp4")) {
+      currentDownloadURL = backend() + firstReady.videoUrl;
+      $("downloadMp4").href = currentDownloadURL;
+      $("downloadMp4").hidden = false;
+    }
+
+    if (!container) return;
+    container.innerHTML = "";
+
+    chunks.forEach((chunk) => {
+      const partName = String(chunk.file || "").replace(/\.mp4$/i, "");
+      const row = document.createElement("div");
+      row.className = "batch-part-row";
+      row.style.cssText =
+        "border:1px solid #334155;border-radius:8px;padding:10px;margin-top:8px;";
+
+      const title = document.createElement("div");
+      title.textContent = `ភាគទី ${chunk.index} (${partName}) — Audio: ${chunk.audioSource || "none"}`;
+      row.appendChild(title);
+
+      if (chunk.srtText && $("srtText")) {
+        $("srtText").value = chunk.srtText;
+      }
+
+      if (chunk.audioUrl) {
+        const audioEl = document.createElement("audio");
+        audioEl.controls = true;
+        audioEl.src = backend() + chunk.audioUrl;
+        audioEl.style.cssText = "width:100%;margin-top:6px;";
+        row.appendChild(audioEl);
+      }
+
+      const controls = document.createElement("div");
+      controls.style.cssText = "display:flex;gap:8px;flex-wrap:wrap;margin-top:8px;";
+
+      const humanInput = document.createElement("input");
+      humanInput.type = "file";
+      humanInput.accept = "audio/*";
+
+      const uploadHumanBtn = document.createElement("button");
+      uploadHumanBtn.type = "button";
+      uploadHumanBtn.textContent = "Upload សំឡេងមនុស្សពិត";
+      uploadHumanBtn.addEventListener("click", async () => {
+        const f = humanInput.files?.[0];
+        if (!f) {
+          setStatus("សូមជ្រើសរើស file សំឡេងមនុស្សពិតជាមុន");
+          return;
+        }
+        try {
+          setStatus(`កំពុង Upload សំឡេងមនុស្សពិតសម្រាប់ ${partName}...`);
+          const form = new FormData();
+          form.append("audio", f);
+          await api(`/api/batch/${job.jobId}/human-audio/${partName}`, {
+            method: "POST",
+            body: form,
+          });
+          setStatus(`បាន Upload សំឡេងមនុស្សពិតសម្រាប់ ${partName} រួចរាល់`);
+        } catch (err) {
+          showError(err);
+        }
+      });
+
+      const renderBtn = document.createElement("button");
+      renderBtn.type = "button";
+      renderBtn.textContent = "Render MP4 (បិទសំឡេងដើម)";
+      renderBtn.addEventListener("click", async () => {
+        try {
+          setStatus(`កំពុង Render MP4 សម្រាប់ ${partName}...`);
+          const res = await api(`/api/batch/${job.jobId}/render-mp4`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              partName,
+              voiceMode: getVoiceMode(),
+            }),
+          });
+          chunk.hasKhmerVideo = true;
+          chunk.audioSource = res.audioSource;
+          chunk.videoUrl = res.videoUrl;
+          renderBatchList(job);
+          setStatus(`Render ${partName} រួចរាល់ (${res.audioSource})`);
+        } catch (err) {
+          showError(err);
+        }
+      });
+
+      controls.appendChild(humanInput);
+      controls.appendChild(uploadHumanBtn);
+      controls.appendChild(renderBtn);
+
+      if (chunk.hasKhmerVideo && chunk.videoUrl) {
+        const dl = document.createElement("a");
+        dl.href = backend() + chunk.videoUrl;
+        dl.download = `${partName}_km.mp4`;
+        dl.textContent = `ទាញយក ${partName}_km.mp4`;
+        dl.style.cssText = "align-self:center;font-weight:600;";
+        controls.appendChild(dl);
+      }
+
+      row.appendChild(controls);
+      container.appendChild(row);
+    });
+  }
+
+  async function pollBatchJob(jobId) {
+    while (!stopped) {
+      const data = await api(`/api/batch/${jobId}`);
+      const job = data.job;
+      if (!job) throw new Error("មិនទទួលបានព័ត៌មាន Job");
+
+      renderBatchList(job);
+
+      const count = Array.isArray(job.chunks) ? job.chunks.length : 0;
+      if (job.status === "splitting") {
+        setProgress(35, "FFmpeg កំពុងកាត់វីដេអូ 9:16 និងបិទសំឡេងដើម ១០០%...");
+      } else if (job.status === "translating") {
+        const p = Math.min(92, 45 + count * 12);
+        setProgress(p, `កំពុងបកប្រែ និងបង្កើតសំឡេងខ្មែរ (${count} ភាគ)...`);
+      } else if (job.status === "done") {
+        const anyVideo = (job.chunks || []).some((c) => c.hasKhmerVideo);
+        if (anyVideo) {
+          setProgress(100, "ជោគជ័យ! វីដេអូ 9:16 សំឡេងខ្មែររួចរាល់");
+        } else {
+          setProgress(
+            95,
+            "បកប្រែរួច តែមិនទាន់មានសំឡេងខ្មែរ — សូម Upload សំឡេងមនុស្សពិត ឬពិនិត្យ TTS"
+          );
+        }
+        return job;
+      } else if (job.status === "error") {
+        throw new Error(job.error || "Batch job failed");
+      }
+
+      await new Promise((r) => setTimeout(r, 3500));
+    }
+  }
 
   async function processVideo() {
     if (!videoFile) throw new Error("សូមជ្រើសរើសវីដេអូជាមុន");
@@ -423,88 +604,53 @@
     controller = new AbortController();
     stopped = false;
 
-    $("startProcess").disabled = true;
-    $("stopProcess").disabled = false;
-    $("downloadMp4").hidden = true;
+    if ($("startProcess")) $("startProcess").disabled = true;
+    if ($("stopProcess")) $("stopProcess").disabled = false;
+    if ($("downloadMp4")) $("downloadMp4").hidden = true;
 
-    setProgress(0, "ចាប់ផ្ដើមដំណើរការ...");
+    setProgress(0, "ចាប់ផ្ដើមដំណើរការ Batch 9:16...");
 
     try {
       const fileId = await uploadVideo();
       if (stopped) return;
 
-      let srtText = $("srtText").value.trim();
-      if (srtText) {
-        srtText = await translateSrt(false);
-      }
-      if (stopped) return;
-
-      const blur = window.BONGSAO_BLUR || {
-        enabled: true,
-        x: 0.18,
-        y: 0.88,
-        width: 0.8,
-        height: 0.12,
-        amount: 10
-      };
-
-      setProgress(65, "FFmpeg កំពុងបម្លែងវីដេអូ 9:16...");
-
-      const result = await api("/api/process/portrait", {
+      const startRes = await api("/api/process-km-batch", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           fileId,
-          blur: {
-            enabled: blur.enabled,
-            x: blur.x,
-            y: blur.y,
-            width: blur.width,
-            height: blur.height
-          },
-          blurAmount: blur.amount,
-          originalAudio: $("originalAudio").checked,
-          srtText,
-          title: $("videoTitle").value,
-          sourceLanguage: $("sourceLanguage").value,
-          targetLanguage: $("targetLanguage").value,
-          voice: $("voice").value,
-          audioMode: $("audioMode").value,
-          chunkDuration: Number($("chunkDuration").value)
-        })
+          segmentMinutes: getSegmentMinutes(),
+          frameMode: getFrameMode(),
+          voiceMode: getVoiceMode(),
+          rate: $("ttsRate")?.value || "+0%",
+          apiKeys: getApiKeys(),
+        }),
       });
 
-      if (stopped) return;
-      if (!result.file?.downloadUrl) throw new Error("មិនទទួលបាន MP4 Download URL");
-
-      currentDownloadURL = backend() + result.file.downloadUrl;
-      $("downloadMp4").href = currentDownloadURL;
-      $("downloadMp4").hidden = false;
-
-      setProgress(100, "ជោគជ័យ! MP4 រួចរាល់សម្រាប់ទាញយក");
+      currentJobId = startRes.jobId;
+      await pollBatchJob(currentJobId);
     } catch (error) {
       if (error.name === "AbortError") setStatus("បានបញ្ឈប់ដំណើរការ");
       else showError(error);
     } finally {
       controller = null;
-      $("startProcess").disabled = false;
-      $("stopProcess").disabled = false;
+      if ($("startProcess")) $("startProcess").disabled = false;
+      if ($("stopProcess")) $("stopProcess").disabled = false;
     }
   }
 
-  $("startProcess").addEventListener("click", processVideo);
+  $("startProcess")?.addEventListener("click", processVideo);
 
-  $("stopProcess").addEventListener("click", () => {
+  $("stopProcess")?.addEventListener("click", () => {
     stopped = true;
     if (controller) controller.abort();
-    $("startProcess").disabled = false;
+    if ($("startProcess")) $("startProcess").disabled = false;
     setStatus("បានស្នើបញ្ឈប់ដំណើរការ");
   });
 
-  $("progress").value = 0;
-  $("progressText").textContent = "0%";
-  $("stopProcess").disabled = false;
+  if ($("progress")) $("progress").value = 0;
+  if ($("progressText")) $("progressText").textContent = "0%";
+  if ($("stopProcess")) $("stopProcess").disabled = false;
   updateChunkCount();
 
-  console.log("BONGSAO 9:16 PRO V4.1 initialized");
-})();
+  console.log("BONGSAO 9:16 PRO V4.1 batch client initialized");
