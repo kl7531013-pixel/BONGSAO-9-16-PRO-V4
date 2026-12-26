@@ -29,12 +29,14 @@ const ENV_KEYS = (process.env.GEMINI_API_KEYS || process.env.GEMINI_API_KEY || "
   .map((k) => k.trim())
   .filter(Boolean);
 
-const GEMINI_MODEL = (process.env.GEMINI_MODEL || "gemini-3.5-flash-lite").trim();
-const GEMINI_FALLBACK_MODELS = [
-  GEMINI_MODEL,
-  "gemini-3.5-flash-lite",
-  "gemini-2.5-flash-lite",
-].filter((v, i, a) => v && a.indexOf(v) === i);
+const RAW_MODEL = (process.env.GEMINI_MODEL || "gemini-3.5-flash-lite").trim();
+const GEMINI_MODEL = RAW_MODEL.includes("2.5-flash-lite")
+  ? "gemini-3.5-flash-lite"
+  : RAW_MODEL;
+
+const GEMINI_MODELS = [GEMINI_MODEL, "gemini-3.5-flash-lite"].filter(
+  (v, i, a) => v && !v.includes("2.5-flash-lite") && a.indexOf(v) === i
+);
 
 const upload = multer({
   storage: multer.diskStorage({
@@ -60,7 +62,10 @@ function stripChinese(text) {
 
 function mergeKeys(clientKeys) {
   const fromClient = Array.isArray(clientKeys)
-    ? clientKeys.map((k) => String(k || "").trim()).filter(Boolean).slice(0, 7)
+    ? clientKeys
+        .map((k) => String(k || "").trim())
+        .filter(Boolean)
+        .slice(0, 7)
     : [];
   return Array.from(new Set([...fromClient, ...ENV_KEYS]));
 }
@@ -68,13 +73,17 @@ function mergeKeys(clientKeys) {
 async function callGeminiWithKeys(parts, clientKeys = [], systemInstruction = "") {
   const keys = mergeKeys(clientKeys);
   if (!keys.length) {
-    throw new Error("មិនមាន Gemini API Keys ទេ (សូមបញ្ចូលក្នុង UI ឬ Render Environment)");
+    throw new Error(
+      "មិនមាន Gemini API Keys ទេ (សូមបញ្ចូលក្នុង UI ឬ Render Environment)"
+    );
   }
 
+  let primaryErr = null;
   let lastErr = null;
   const startOffset = Date.now();
 
-  for (const model of GEMINI_FALLBACK_MODELS) {
+  for (let mIdx = 0; mIdx < GEMINI_MODELS.length; mIdx++) {
+    const model = GEMINI_MODELS[mIdx];
     for (let i = 0; i < keys.length; i++) {
       const key = keys[(startOffset + i) % keys.length];
       const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
@@ -105,18 +114,21 @@ async function callGeminiWithKeys(parts, clientKeys = [], systemInstruction = ""
         return stripChinese(raw);
       } catch (err) {
         lastErr = err;
+        if (mIdx === 0 && !primaryErr) {
+          primaryErr = err;
+        }
       }
     }
   }
 
-  throw lastErr || new Error("Gemini request failed");
+  throw primaryErr || lastErr || new Error("Gemini request failed");
 }
 
 app.get("/api/health", (_req, res) => {
   res.json({
     ok: true,
     model: GEMINI_MODEL,
-    fallbackModels: GEMINI_FALLBACK_MODELS,
+    models: GEMINI_MODELS,
     envKeysCount: ENV_KEYS.length,
   });
 });
@@ -160,7 +172,9 @@ app.post("/api/transcribe-translate", async (req, res) => {
       return res.status(400).json({ ok: false, error: "fileId មិនត្រឹមត្រូវ" });
     }
     const entries = await fsp.readdir(UPLOAD_DIR);
-    const match = entries.find((f) => path.parse(f).name === cleanId || f === cleanId);
+    const match = entries.find(
+      (f) => path.parse(f).name === cleanId || f === cleanId
+    );
     if (!match) {
       return res.status(404).json({ ok: false, error: "រកមិនឃើញវីដេអូ" });
     }
@@ -169,7 +183,8 @@ app.post("/api/transcribe-translate", async (req, res) => {
     if (stat.size > 18 * 1024 * 1024) {
       return res.status(413).json({
         ok: false,
-        error: "វីដេអូធំជាង 18MB សម្រាប់ inline transcribe — សូមដាក់ .SRT ឬកាត់ខ្លីជាមុន",
+        error:
+          "វីដេអូធំជាង 18MB សម្រាប់ inline transcribe — សូមដាក់ .SRT ឬកាត់ខ្លីជាមុន",
       });
     }
     const b64 = (await fsp.readFile(filePath)).toString("base64");
@@ -191,7 +206,9 @@ app.post("/api/transcribe-translate", async (req, res) => {
 app.post("/api/tts", async (req, res) => {
   try {
     const text = String(req.body?.text || "").trim();
-    const voice = safeSegment(req.body?.voice || "km-KH-SreymomNeural") || "km-KH-SreymomNeural";
+    const voice =
+      safeSegment(req.body?.voice || "km-KH-SreymomNeural") ||
+      "km-KH-SreymomNeural";
     const rate = String(req.body?.rate || "+0%").trim();
     if (!text) {
       return res.status(400).json({ ok: false, error: "ទទេ" });
@@ -232,14 +249,19 @@ app.post("/api/tts", async (req, res) => {
   } catch (err) {
     res.status(503).json({
       ok: false,
-      error: "Server TTS មិនទាន់បានដំឡើង — ប្រើ browser speechSynthesis ជំនួស",
+      error:
+        "Server TTS មិនទាន់បានដំឡើង — ប្រើ browser speechSynthesis ជំនួស",
       detail: err.message,
     });
   }
 });
 
 app.get("*", (_req, res) => {
-  res.sendFile(path.join(PUBLIC_DIR, "index.html"));
+  const indexPath = path.join(PUBLIC_DIR, "index.html");
+  if (!fs.existsSync(indexPath)) {
+    return res.status(404).send("Missing public/index.html");
+  }
+  res.sendFile(indexPath);
 });
 
 app.listen(PORT, () => {
