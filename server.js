@@ -259,6 +259,107 @@ const BATCH_DIR = path.join(WORK_DIR, "batches");
 fs.mkdirSync(BATCH_DIR, { recursive: true });
 
 const BATCH_JOBS = new Map();
+const GEMINI_TTS_MODEL = (
+  process.env.GEMINI_TTS_MODEL || "gemini-3.8-flash-tts"
+).trim();
+const MALE_VOICE = (process.env.KM_MALE_VOICE || "Charon").trim();
+const FEMALE_VOICE = (process.env.KM_FEMALE_VOICE || "Aoede").trim();
+
+function detectKhmerSpeaker(text) {
+  const s = String(text || "").trim();
+  if (/^\[?(M|MALE|ប្រុស)\]?[:\-\s]/i.test(s) || /(លោក|ថៅកែ|បងប្រុស|ពូ|តា|មេបញ្ជាការ)/.test(s)) {
+    return { speaker: "Male", voice: MALE_VOICE };
+  }
+  if (/^\[?(F|FEMALE|ស្រី)\]?[:\-\s]/i.test(s) || /(បងស្រី|មីង|អ្នកនាង|កញ្ញា|អូនស្រី)/.test(s)) {
+    return { speaker: "Female", voice: FEMALE_VOICE };
+  }
+  return { speaker: "Female", voice: FEMALE_VOICE };
+}
+
+function cleanDialogueLine(text) {
+  return stripChinese(String(text || ""))
+    .replace(/^\[?(M|F|MALE|FEMALE|ប្រុស|ស្រី)\]?[:\-\s]+/i, "")
+    .trim();
+}
+
+async function geminiKhmerTtsToWav(text, voiceName, outWav, apiKeys = []) {
+  const cleanText = cleanDialogueLine(text);
+  if (!cleanText) throw new Error("Empty Khmer text");
+
+  const keys = mergeKeys(apiKeys);
+  if (!keys.length) throw new Error("Missing Gemini API keys");
+
+  const prompt = [
+    "Read the following Khmer text naturally with clear emotion and native pacing.",
+    "Do not add any intro, outro, translation, or English words:",
+    cleanText,
+  ].join("\n");
+
+  let lastErr = null;
+  for (const key of keys) {
+    try {
+      const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
+        GEMINI_TTS_MODEL
+      )}:generateContent?key=${encodeURIComponent(key)}`;
+
+      const res = await fetch(url, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          contents: [{ role: "user", parts: [{ text: prompt }] }],
+          generationConfig: {
+            responseModalities: ["AUDIO"],
+            speechConfig: {
+              languageCode: "km-KH",
+              voiceConfig: {
+                prebuiltVoiceConfig: { voiceName },
+              },
+            },
+          },
+        }),
+      });
+
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data?.error?.message || `TTS HTTP ${res.status}`);
+      }
+
+      const part = data?.candidates?.[0]?.content?.parts?.find(
+        (p) => p?.inlineData?.data
+      );
+      if (!part?.inlineData?.data) {
+        throw new Error("No audio inlineData returned");
+      }
+
+      const mime = String(part.inlineData.mimeType || "");
+      const buf = Buffer.from(part.inlineData.data, "base64");
+
+      if (mime.includes("wav")) {
+        await fsp.writeFile(outWav, buf);
+      } else {
+        const rawPath = `${outWav}.pcm`;
+        await fsp.writeFile(rawPath, buf);
+        await runCmd("ffmpeg", [
+          "-y",
+          "-f", "s16le",
+          "-ar", "24000",
+          "-ac", "1",
+          "-i", rawPath,
+          "-ar", "48000",
+          "-ac", "2",
+          outWav,
+        ]);
+        await fsp.unlink(rawPath).catch(() => {});
+      }
+
+      return outWav;
+    } catch (err) {
+      lastErr = err;
+    }
+  }
+
+  throw lastErr || new Error("Gemini TTS failed");
+}
 
 function runCmd(cmd, args) {
   return new Promise((resolve, reject) => {
