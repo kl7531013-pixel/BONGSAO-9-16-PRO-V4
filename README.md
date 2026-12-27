@@ -1,49 +1,29 @@
-# TRANSLAT KHMER AI STUDIO PRO 2027.4
+# TRANSLAT KHMER AI STUDIO PRO 2027 — V2
 
-## Included
-- Whisper speech recognition with automatic language detection.
-- Gemini translation into conversational Khmer.
-- Khmer male (`km-KH-PisethNeural`) and female (`km-KH-SreymomNeural`) TTS selection.
-- Per-utterance TTS timing fit, with bounded time-stretch to reduce drift.
-- Original audio kept quietly under Khmer dubbing (configurable).
-- Optional sampled-frame OCR; recognized on-screen text is translated into Khmer SRT subtitles.
-- FastAPI upload/job/status/download endpoints and mobile-friendly web interface.
+## Files
+- `main.py` — FastAPI backend, Gemini translation, Faster-Whisper speech recognition, Khmer TTS, FFmpeg render and downloads.
+- `index.html` — responsive Khmer UI.
+- `requirements.txt`, `apt.txt`, `render.yaml` — deployment configuration.
 
-## Important limitations
-- A selected male/female voice is currently used for all dialogue. Automatic speaker diarization and per-character voice assignment are not implemented.
-- Timing fit aligns each generated utterance to the recognized speech interval, but it is not phoneme-level lip synchronization. Perfect mouth/gesture matching cannot be guaranteed.
-- OCR subtitles are written to the SRT file; OCR text is not painted over the original video frames.
-- OCR quality depends on Tesseract language packs, text size, motion blur, and sampling rate.
-- Whisper/Gemini/TTS accuracy depends on audio quality, network access, model availability, and API quota. No system can promise 100% accuracy for every video.
-
-## Server requirements
-- Python 3.11+
-- FFmpeg + FFprobe
-- Tesseract OCR plus required language packs (for OCR)
-- CPU/RAM appropriate for the selected Whisper model; `medium` is more accurate but slower. Set `WHISPER_MODEL=small` for lower-resource servers.
-- `GEMINI_API_KEY` environment variable from Google AI Studio
-
-## Install (Ubuntu/Debian)
-```bash
-sudo apt-get update
-sudo apt-get install -y ffmpeg tesseract-ocr tesseract-ocr-eng tesseract-ocr-chi-sim tesseract-ocr-tha tesseract-ocr-vie tesseract-ocr-jpn tesseract-ocr-kor
-python -m venv .venv
-source .venv/bin/activate
-pip install -r requirements.txt
-export GEMINI_API_KEY='YOUR_KEY'
-uvicorn main:app --host 0.0.0.0 --port 8000
-```
+## Render setup
+1. Upload all files to the root of a new GitHub repository.
+2. Create a Render Web Service from that repository.
+3. Add `GEMINI_API_KEY` in Render Environment. Never put the key in HTML or GitHub.
+4. Deploy with `pip install -r requirements.txt` and `uvicorn main:app --host 0.0.0.0 --port $PORT`.
+5. Ensure FFmpeg is installed on the Render instance. `apt.txt` is included for Render native Python builds.
+6. Choose a Render instance with enough RAM, CPU and disk. A 1–2 hour video may exceed free-tier limits.
 
 ## Environment variables
-- `GEMINI_API_KEY` required
-- `GEMINI_TEXT_MODEL` default `gemini-2.5-flash`
-- `WHISPER_MODEL` default `medium` (use `small` to reduce CPU/RAM)
-- `WHISPER_COMPUTE_TYPE` default `int8`
-- `OCR_LANG` default `eng+chi_sim+tha+vie+jpn+kor`
-- `KEEP_ORIGINAL_AUDIO` default `true`
-- `ORIGINAL_AUDIO_VOLUME` default `0.10` (0.0–0.35)
-- `MAX_UPLOAD_MB` default `1200`
-- `DATA_DIR` default `/tmp/translat-khmer-studio`
+- `GEMINI_API_KEY` — required for translation.
+- `GEMINI_TEXT_MODEL` — default `gemini-2.5-flash`; use a model enabled for your account.
+- `WHISPER_MODEL` — default `small`; `base` uses less memory, `medium` may improve accuracy but needs more resources.
+- `MAX_UPLOAD_MB` — default 1200.
 
-## Deploy
-Keep `main.py`, `index.html`, `requirements.txt`, and `README.md` in the same project root. Add `GEMINI_API_KEY` in the hosting provider's secret environment settings; do not put it in HTML or source control.
+## Important limitations
+- Khmer TTS voice names are requested from Edge TTS and can change or become unavailable. The app reports provider errors; test voice availability on the deployed server.
+- This version creates time-aligned utterance narration but speech duration may overlap nearby utterances. It is not professional lip-sync.
+- Blur is a fixed rectangular area, not moving-subtitle OCR tracking.
+- The original audio is mixed quietly under the Khmer narration. This can still need manual audio-level adjustment.
+- Job state and uploaded files are local to the running instance. Restarting or redeploying can interrupt jobs; production deployment should use persistent storage and a task queue.
+- API calls and speech recognition may incur costs or use significant compute.
+- The label 2027 is the app version name, not a claim about unreleased future AI models.
