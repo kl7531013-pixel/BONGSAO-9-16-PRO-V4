@@ -36,9 +36,20 @@ const GEMINI_MODEL = RAW_MODEL.includes("2.5-flash-lite")
   ? "gemini-3.5-flash-lite"
   : RAW_MODEL;
 
-const GEMINI_MODELS = [GEMINI_MODEL, "gemini-3.5-flash-lite"].filter(
-  (v, i, a) => v && !v.includes("2.5-flash-lite") && a.indexOf(v) === i
+const GEMINI_MODELS = Array.from(
+  new Set(
+    [
+      process.env.GEMINI_MODEL,
+      GEMINI_MODEL,
+      "gemini-3.5-flash-lite",
+      "gemini-3.6-flash",
+      "gemini-3.8-flash",
+    ]
+      .map((m) => String(m || "").trim())
+      .filter((m) => m && !m.includes("2.5-flash"))
+  )
 );
+
 
 const GEMINI_TTS_MODEL = (
   process.env.GEMINI_TTS_MODEL || "gemini-3.8-flash-tts"
