@@ -64,7 +64,7 @@ const upload = multer({
       cb(null, `${crypto.randomUUID()}${ext}`);
     },
   }),
-  limits: { fileSize: 1024 * 1024 * 1024 * 3 }, // 3GB
+  limits: { fileSize: 1024 * 1024 * 1024 * 3 },
 });
 
 const uploadAudio = multer({
@@ -75,7 +75,7 @@ const uploadAudio = multer({
       cb(null, `${crypto.randomUUID()}${ext}`);
     },
   }),
-  limits: { fileSize: 1024 * 1024 * 500 }, // 500MB
+  limits: { fileSize: 1024 * 1024 * 500 },
 });
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -222,6 +222,19 @@ function detectKhmerSpeaker(text) {
   };
 }
 
+function parseSrtTimeToMs(ts) {
+  const m = String(ts || "")
+    .trim()
+    .match(/(\d{2}):(\d{2}):(\d{2})[,.](\d{3})/);
+  if (!m) return null;
+  return (
+    Number(m[1]) * 3600000 +
+    Number(m[2]) * 60000 +
+    Number(m[3]) * 1000 +
+    Number(m[4])
+  );
+}
+
 function parseSrtBlocks(srt) {
   return String(srt || "")
     .trim()
@@ -232,9 +245,12 @@ function parseSrtBlocks(srt) {
         .map((l) => l.trim())
         .filter(Boolean);
       if (lines.length < 2) return null;
+      const timeMatch = lines[1].match(/(.+?)\s*-->\s*(.+)/);
+      const startMs = timeMatch ? parseSrtTimeToMs(timeMatch[1]) : null;
+      const endMs = timeMatch ? parseSrtTimeToMs(timeMatch[2]) : null;
       const text = sanitizeKhmerLine(lines.slice(2).join(" "));
       if (!text) return null;
-      return { text };
+      return { text, startMs, endMs };
     })
     .filter(Boolean);
 }
@@ -337,7 +353,6 @@ async function geminiKhmerTtsToWav(text, voiceName, outWav, apiKeys = []) {
 
   throw lastErr || new Error("Gemini TTS failed");
 }
-
 async function generateKhmerVoiceoverFromSrt(
   srtText,
   workDir,
@@ -345,28 +360,31 @@ async function generateKhmerVoiceoverFromSrt(
   apiKeys = []
 ) {
   const blocks = parseSrtBlocks(srtText);
-  const lines = blocks.length
-    ? blocks.map((b) => b.text)
-    : [sanitizeKhmerLine(srtText)].filter(Boolean);
+  const items = blocks.length
+    ? blocks
+    : [sanitizeKhmerLine(srtText)]
+        .filter(Boolean)
+        .map((text) => ({ text, startMs: null, endMs: null }));
 
-  if (!lines.length) return null;
+  if (!items.length) return null;
 
-  const wavParts = [];
-  for (let i = 0; i < lines.length; i++) {
-    const line = lines[i];
-    const speaker = detectKhmerSpeaker(line);
+  const timedEntries = [];
+  for (let i = 0; i < items.length; i++) {
+    const { text, startMs } = items[i];
+    const speaker = detectKhmerSpeaker(text);
     const wavPath = path.join(workDir, `line_${String(i).padStart(3, "0")}.wav`);
 
     try {
-      await geminiKhmerTtsToWav(line, speaker.voice, wavPath, apiKeys);
-      wavParts.push(wavPath);
-    } catch {
+      await geminiKhmerTtsToWav(text, speaker.voice, wavPath, apiKeys);
+      timedEntries.push({ wavPath, startMs });
+    } catch (err) {
+      console.warn(`Gemini TTS fallback to edge-tts line ${i}:`, err.message);
       const mp3Fallback = `${wavPath}.mp3`;
       try {
         await runCmd("edge-tts", [
           "--voice", speaker.edgeVoice,
           "--rate", rate,
-          "--text", line,
+          "--text", text,
           "--write-media", mp3Fallback,
         ]);
         await runCmd("ffmpeg", [
@@ -378,33 +396,77 @@ async function generateKhmerVoiceoverFromSrt(
         ]);
         await fsp.unlink(mp3Fallback).catch(() => {});
         if (fs.existsSync(wavPath) && fs.statSync(wavPath).size > 0) {
-          wavParts.push(wavPath);
+          timedEntries.push({ wavPath, startMs });
         }
-      } catch {
-        // បន្តបន្ទាត់បន្ទាប់
+      } catch (edgeErr) {
+        console.warn(`edge-tts failed line ${i}:`, edgeErr.message);
       }
     }
   }
 
-  if (!wavParts.length) return null;
-
-  const listPath = path.join(workDir, "concat_list.txt");
-  const listContent = wavParts
-    .map((p) => `file '${p.replace(/'/g, "'\\''")}'`)
-    .join("\n");
-  await fsp.writeFile(listPath, listContent, "utf8");
+  if (!timedEntries.length) return null;
 
   const mergedWav = path.join(workDir, "khmer_dub_full.wav");
-  await runCmd("ffmpeg", [
-    "-y",
-    "-f", "concat",
-    "-safe", "0",
-    "-i", listPath,
-    "-c:a", "pcm_s16le",
-    "-ar", "48000",
-    "-ac", "2",
-    mergedWav,
-  ]);
+  const hasTimestamps = timedEntries.every((e) => typeof e.startMs === "number");
+
+  if (hasTimestamps && timedEntries.length > 1) {
+    const args = ["-y"];
+    const filterParts = [];
+    const mixInputs = [];
+
+    timedEntries.forEach((entry, idx) => {
+      args.push("-i", entry.wavPath);
+      const delayMs = Math.max(0, Math.round(entry.startMs));
+      const label = `d${idx}`;
+      filterParts.push(
+        `[${idx}:a]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,adelay=${delayMs}|${delayMs}[${label}]`
+      );
+      mixInputs.push(`[${label}]`);
+    });
+
+    filterParts.push(
+      `${mixInputs.join("")}amix=inputs=${timedEntries.length}:duration=longest:normalize=0,loudnorm=I=-16:TP=-1.5:LRA=11[out]`
+    );
+
+    args.push(
+      "-filter_complex", filterParts.join(";"),
+      "-map", "[out]",
+      "-c:a", "pcm_s16le",
+      "-ar", "48000",
+      "-ac", "2",
+      mergedWav
+    );
+
+    await runCmd("ffmpeg", args);
+  } else {
+    const listPath = path.join(workDir, "concat_list.txt");
+    const listContent = timedEntries
+      .map((e) => `file '${e.wavPath.replace(/'/g, "'\\''")}'`)
+      .join("\n");
+    await fsp.writeFile(listPath, listContent, "utf8");
+
+    const rawConcat = path.join(workDir, "khmer_dub_raw.wav");
+    await runCmd("ffmpeg", [
+      "-y",
+      "-f", "concat",
+      "-safe", "0",
+      "-i", listPath,
+      "-c:a", "pcm_s16le",
+      "-ar", "48000",
+      "-ac", "2",
+      rawConcat,
+    ]);
+    await runCmd("ffmpeg", [
+      "-y",
+      "-i", rawConcat,
+      "-af", "loudnorm=I=-16:TP=-1.5:LRA=11",
+      "-c:a", "pcm_s16le",
+      "-ar", "48000",
+      "-ac", "2",
+      mergedWav,
+    ]);
+    await fsp.unlink(rawConcat).catch(() => {});
+  }
 
   return fs.existsSync(mergedWav) && fs.statSync(mergedWav).size > 0
     ? mergedWav
@@ -637,7 +699,6 @@ app.post("/api/tts", async (req, res) => {
     });
   }
 });
-
 app.post("/api/batch/:jobId/human-audio/:partName", uploadAudio.single("audio"), async (req, res) => {
   try {
     const jobId = safeSegment(req.params.jobId);
@@ -646,41 +707,38 @@ app.post("/api/batch/:jobId/human-audio/:partName", uploadAudio.single("audio"),
       return res.status(400).json({ ok: false, error: "មិនមាន file សំឡេងមនុស្សពិត" });
     }
     const targetDir = path.join(BATCH_DIR, jobId, partName);
-            const savedWav = path.join(targetDir, "human_voice.wav");
+    await fsp.mkdir(targetDir, { recursive: true });
+    const savedWav = path.join(targetDir, "human_voice.wav");
 
-        await runCmd("ffmpeg", [
-          "-y",
-          "-i",
-          req.file.path,
-          "-vn",
-          "-ar",
-          "48000",
-          "-ac",
-          "2",
-          savedWav,
-        ]);
-        await fsp.unlink(req.file.path).catch(() => {});
+    await runCmd("ffmpeg", [
+      "-y",
+      "-i", req.file.path,
+      "-vn",
+      "-ar", "48000",
+      "-ac", "2",
+      "-af", "loudnorm=I=-16:TP=-1.5:LRA=11",
+      savedWav,
+    ]);
+    await fsp.unlink(req.file.path).catch(() => {});
 
-        res.json({
-          ok: true,
-          jobId,
-          partName,
-          humanAudioUrl: `/api/batch/${jobId}/human-audio/${partName}`,
-        });
-      } catch (err) {
-        res.status(500).json({ ok: false, error: err.message });
-      }
-    }
-  );
+    res.json({
+      ok: true,
+      jobId,
+      partName,
+      humanAudioUrl: `/api/batch/${jobId}/human-audio/${partName}`,
+    });
+  } catch (err) {
+    console.error("human-audio upload error:", err);
+    res.status(500).json({ ok: false, error: err.message });
+  }
+});
 
 app.get("/api/batch/:jobId/human-audio/:partName", (req, res) => {
   const jobId = safeSegment(req.params.jobId);
   const partName = safeSegment(req.params.partName);
   const savedWav = path.join(BATCH_DIR, jobId, partName, "human_voice.wav");
   if (!fs.existsSync(savedWav)) {
-    return res
-      .status(404)
-      .json({ ok: false, error: "មិនទាន់មានសំឡេងមនុស្សពិត" });
+    return res.status(404).json({ ok: false, error: "មិនទាន់មានសំឡេងមនុស្សពិត" });
   }
   res.setHeader("Content-Type", "audio/wav");
   res.sendFile(savedWav);
@@ -700,9 +758,7 @@ app.post("/api/batch/:jobId/render-mp4", async (req, res) => {
     const finalMp4 = path.join(jobDir, `${partName}_km.mp4`);
 
     if (!fs.existsSync(chunkPath)) {
-      return res
-        .status(404)
-        .json({ ok: false, error: "រកមិនឃើញកង់វីដេអូ 9:16" });
+      return res.status(404).json({ ok: false, error: "រកមិនឃើញកង់វីដេអូ 9:16" });
     }
 
     const picked = await resolveKhmerAudioSource({
@@ -713,9 +769,7 @@ app.post("/api/batch/:jobId/render-mp4", async (req, res) => {
     });
 
     if (!picked.audioPath) {
-      return res
-        .status(400)
-        .json({ ok: false, error: "មិនមានសំឡេងខ្មែរសម្រាប់ផ្គុំ" });
+      return res.status(400).json({ ok: false, error: "មិនមានសំឡេងខ្មែរសម្រាប់ផ្គុំ" });
     }
 
     await mergeVideoWithKhmerAudioOnly(chunkPath, picked.audioPath, finalMp4);
@@ -732,6 +786,7 @@ app.post("/api/batch/:jobId/render-mp4", async (req, res) => {
       videoUrl: `/api/batch/${jobId}/video/${partName}`,
     });
   } catch (err) {
+    console.error("render-mp4 error:", err);
     res.status(400).json({ ok: false, error: err.message });
   }
 });
@@ -777,45 +832,15 @@ app.post("/api/process-km-batch", async (req, res) => {
         const ffmpegArgs =
           job.frameMode === "crop"
             ? [
-                "-y",
-                "-i",
-                srcPath,
-                "-vf",
-                filter,
-                "-an",
-                "-c:v",
-                "libx264",
-                "-crf",
-                "20",
-                "-preset",
-                "veryfast",
-                "-f",
-                "segment",
-                "-segment_time",
-                String(segSec),
-                "-reset_timestamps",
-                "1",
+                "-y", "-i", srcPath, "-vf", filter, "-an",
+                "-c:v", "libx264", "-crf", "20", "-preset", "veryfast",
+                "-f", "segment", "-segment_time", String(segSec), "-reset_timestamps", "1",
                 pattern,
               ]
             : [
-                "-y",
-                "-i",
-                srcPath,
-                "-filter_complex",
-                filter,
-                "-an",
-                "-c:v",
-                "libx264",
-                "-crf",
-                "20",
-                "-preset",
-                "veryfast",
-                "-f",
-                "segment",
-                "-segment_time",
-                String(segSec),
-                "-reset_timestamps",
-                "1",
+                "-y", "-i", srcPath, "-filter_complex", filter, "-an",
+                "-c:v", "libx264", "-crf", "20", "-preset", "veryfast",
+                "-f", "segment", "-segment_time", String(segSec), "-reset_timestamps", "1",
                 pattern,
               ];
 
@@ -837,12 +862,7 @@ app.post("/api/process-km-batch", async (req, res) => {
           const mergedWav =
             job.voiceMode === "human"
               ? null
-              : await generateKhmerVoiceoverFromSrt(
-                  srtText,
-                  partWorkDir,
-                  rate,
-                  apiKeys
-                );
+              : await generateKhmerVoiceoverFromSrt(srtText, partWorkDir, rate, apiKeys);
 
           let hasVideo = false;
           let audioSource = "none";
@@ -856,15 +876,12 @@ app.post("/api/process-km-batch", async (req, res) => {
               aiWavPath: mergedWav,
             });
             if (picked.audioPath) {
-              await mergeVideoWithKhmerAudioOnly(
-                chunkPath,
-                picked.audioPath,
-                finalMp4
-              );
+              await mergeVideoWithKhmerAudioOnly(chunkPath, picked.audioPath, finalMp4);
               hasVideo = true;
               audioSource = picked.source;
             }
-          } catch {
+          } catch (err) {
+            console.error(`merge failed for ${baseName}:`, err);
             hasVideo = false;
           }
 
@@ -874,9 +891,7 @@ app.post("/api/process-km-batch", async (req, res) => {
             srtText,
             audioSource,
             hasKhmerAudio: Boolean(mergedWav),
-            audioUrl: mergedWav
-              ? `/api/batch/${jobId}/audio/${baseName}`
-              : null,
+            audioUrl: mergedWav ? `/api/batch/${jobId}/audio/${baseName}` : null,
             hasKhmerVideo: hasVideo,
             videoUrl: hasVideo ? `/api/batch/${jobId}/video/${baseName}` : null,
           });
@@ -884,6 +899,7 @@ app.post("/api/process-km-batch", async (req, res) => {
 
         job.status = "done";
       } catch (err) {
+        console.error("process-km-batch error:", err);
         job.status = "error";
         job.error = err.message;
       }
